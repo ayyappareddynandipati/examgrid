@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import DemoBanner from '../components/DemoBanner';
 import { parse, format } from 'date-fns';
 import { 
   Users, 
@@ -286,6 +287,12 @@ const {showToast} = useToast();
       
     } catch (error) {
       console.error('Error saving attendance:', error);
+      // Not saved: show the seat's saved status again instead of the unsaved one.
+      setAttendanceChanges(prev => {
+        const newChanges = { ...prev };
+        delete newChanges[studentId];
+        return newChanges;
+      });
       showToast('Error saving attendance: ' + (error.response?.data?.message || error.message),'error');
     } finally {
       setSaving(false);
@@ -584,6 +591,7 @@ const {showToast} = useToast();
 
   return (
     <div className="min-h-screen bg-[#f5f7fa] p-6 lg:p-8">
+      <DemoBanner />
       <div className="max-w-[1440px] mx-auto space-y-6">
       <header className="bg-white rounded-xl border border-gray-900/8 p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-5">

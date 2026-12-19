@@ -4,8 +4,8 @@
 // refreshDemoData() rebuilds only the demo exams (the subject codes below) and
 // everything attached to them: seats, invigilator duties, attendance, help
 // requests and room swaps. Other exams, rooms in use and the admin account are
-// left alone. Demo logins are reset to the password "pass123"; the demo admin
-// ("demo-admin") is read-only.
+// left alone. Demo logins are reset to the password "pass123" and are all
+// read-only: visitors can look at everything but change nothing.
 import bcrypt from 'bcryptjs';
 import Room from '../models/Room.js';
 import ExamSchedule from '../models/ExamSchedule.js';
@@ -47,7 +47,7 @@ const SESSIONS = [
     ],
   },
   {
-    day: 0, time: 'AN', invigilators: ['FAC003'],
+    day: 0, time: 'AN', invigilators: ['FAC001'],
     exams: [{ subject: 'Database Systems', subjectCode: 'CS302', department: 'CSE', regNos: ['22A91A0510-0512', '22A91A0544-0552'] }],
   },
   {
@@ -61,7 +61,7 @@ const SESSIONS = [
 ];
 
 // Logins listed in the README. Students log in with the upper-case register number.
-// The demo admin can view everything but change nothing (readOnly).
+// All demo logins can view but change nothing (readOnly).
 export const DEMO_ADMIN_ID = 'demo-admin';
 const LOGINS = {
   admin: [[DEMO_ADMIN_ID, 'Demo Admin']],
@@ -208,7 +208,7 @@ export async function refreshDemoData(today) {
     await Model.bulkWrite(list.map(([userId, name]) => ({
       updateOne: {
         filter: { userId },
-        update: { $set: { userId, name, role, password: hashed, demo: true, readOnly: role === 'admin' } },
+        update: { $set: { userId, name, role, password: hashed, demo: true, readOnly: true } },
         upsert: true,
       },
     })));

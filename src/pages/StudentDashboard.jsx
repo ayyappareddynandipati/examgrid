@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import DemoBanner from '../components/DemoBanner';
 import ChatBot from '../components/ChatBot';
 import {
   Calendar,
@@ -285,6 +286,7 @@ const StudentDashboard = ({ logout }) => {
 
   return (
     <div className="min-h-screen bg-[#f5f7fa] p-6 lg:p-8">
+      <DemoBanner />
       <div className="max-w-[1200px] mx-auto space-y-6">
         <header className="bg-white rounded-xl border border-gray-900/8 p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">

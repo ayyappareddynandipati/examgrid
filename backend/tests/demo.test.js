@@ -96,8 +96,6 @@ test('demo logins see today\'s exam', async () => {
 });
 
 test('running it again replaces the demo instead of adding to it', async () => {
-  const fac = await s.login('invigilator', 'FAC001', 'pass123');
-  await s.call('POST', '/api/exam-day/alerts', { token: fac, body: { date: TODAY, time: 'FN', type: 'answer_sheets' } });
 
   const before = (await s.call('GET', '/api/allocations', { token: s.admin })).data.length;
   const r = await refresh(KEY);
@@ -168,4 +166,40 @@ test('the real admin keeps full access', async () => {
     token: s.admin, body: { room_no: 'Z9', floor_no: 1, block: 'Z', capacity: 10, room_type: 'classroom' },
   });
   assert.ok([200, 201].includes(r.status), JSON.stringify(r.data));
+});
+
+test('demo invigilator and student can view but not change anything', async () => {
+  const fac = await s.login('invigilator', 'FAC001', 'pass123');
+  const duty = await s.call('GET', `/api/attendance/invigilator/FAC001?date=${TODAY}&time=FN`, { token: fac });
+  assert.equal(duty.status, 200);
+  assert.equal((await s.call('GET', `/api/attendance/report/FAC001?date=${TODAY}&time=FN`, { token: fac })).status, 200);
+  assert.equal((await s.call('GET', `/api/exam-day/alerts/mine?date=${TODAY}&time=FN`, { token: fac })).status, 200);
+  const student = duty.data.students[0];
+  for (const [method, path, body] of [
+    ['POST', '/api/exam-day/alerts', { date: TODAY, time: 'FN', type: 'answer_sheets' }],
+    ['POST', '/api/attendance/mark-attendance', { facultyId: 'FAC001', studentId: student?._id ?? student?.student?._id, status: 'absent' }],
+    ['POST', '/api/attendance/report-malpractice', { facultyId: 'FAC001' }],
+  ]) {
+    const r = await s.call(method, path, { token: fac, body });
+    assert.equal(r.status, 403, `${path}: ${JSON.stringify(r.data)}`);
+    assert.equal(r.data.readOnly, true);
+  }
+  const board = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data;
+  assert.equal(board.summary.openAlerts, 0);
+  assert.equal(board.summary.absent, 0);
+
+  const stu = await s.login('student', '22A91A0501', 'pass123');
+  assert.equal((await s.call('GET', '/api/allocations', { token: stu })).status, 200);
+  const w = await s.call('POST', '/api/students/bulk', { token: stu, body: { students: [] } });
+  assert.equal(w.status, 403);
+  assert.equal(w.data.readOnly, true);
+});
+
+test('the demo invigilator has a room in both sessions today', async () => {
+  const fac = await s.login('invigilator', 'FAC001', 'pass123');
+  for (const time of ['FN', 'AN']) {
+    const r = await s.call('GET', `/api/attendance/invigilator/FAC001?date=${TODAY}&time=${time}`, { token: fac });
+    assert.equal(r.status, 200, time);
+    assert.ok(r.data.students.length > 0, time);
+  }
 });
