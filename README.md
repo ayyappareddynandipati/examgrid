@@ -236,9 +236,9 @@ The frontend calls these endpoints under `VITE_API_URL`:
 | Faculty | `GET/POST /api/faculty-allocations`, `PUT/DELETE /api/faculty-allocations/:id`, `POST /api/faculty-allocations/bulk`, `/clear`, `/notify` |
 | Attendance | `GET /api/attendance/invigilator/:facultyId`, `GET /api/attendance/report/:facultyId`, `POST /api/attendance/mark-attendance`, `/report-malpractice` |
 | Mail | `POST /api/send-mails/counts`, `POST /api/send-mails/:type` |
-| Exam day | `GET /api/exam-day/board`, `GET /api/exam-day/swap-options`, `POST /api/exam-day/swap`, `POST /api/exam-day/alerts`, `GET /api/exam-day/alerts/mine`, `PATCH /api/exam-day/alerts/:id` (all take `date=yyyy-mm-dd&time=FN|AN`) |
+| Exam day | `GET /api/exam-day/board`, `GET /api/exam-day/swap-options`, `POST /api/exam-day/swap`, `POST /api/exam-day/alerts`, `GET /api/exam-day/alerts/mine`, `PATCH /api/exam-day/alerts/:id` (all take `date=yyyy-mm-dd` and `time=FN` or `time=AN`) |
 
-The real backend (`backend/`) is Node.js, Express and MongoDB (Mongoose), with bcrypt-hashed passwords, and JWT login tokens (see [Access control](#access-control)). It reads `MONGODB_URI`, `JWT_SECRET` and `PORT` (default 5000). Its CORS list allows `http://localhost:5173` plus any URLs in `CORS_ORIGINS` (comma-separated). `GET /api/auth/init-admin` creates an `admin` / `admin` account.
+The real backend (`backend/`) is Node.js, Express and MongoDB (Mongoose), with bcrypt-hashed passwords and JWT login tokens (see [Access control](#access-control)). It reads `MONGODB_URI`, `JWT_SECRET` and `PORT` (default 5000). Its CORS list allows `http://localhost:5173` plus any URLs in `CORS_ORIGINS` (comma-separated). `GET /api/auth/init-admin` creates an `admin` / `admin` account.
 
 ### How the server allocates seats (`POST /api/allocate-seats`)
 1. Picks students with the exam's department and semester, active, with a matching `subjectCode` and the same `examDate`, sorted by `regNo`, with duplicates removed.
