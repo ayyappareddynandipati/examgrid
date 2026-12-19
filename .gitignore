@@ -30,3 +30,10 @@ dist-ssr
 
 # Local MongoDB data (dev)
 backend/.mongo-data/
+
+# Personal notes (kept on this PC only)
+CLAUDE.md
+PROGRESS.md
+
+# Browser test output
+.playwright-mcp/

@@ -88,7 +88,7 @@ studentSchema.index({ department: 1, semester: 1 });
 studentSchema.index({ isActive: 1 });
 
 // Pre-save middleware to ensure data consistency
-studentSchema.pre('save', function(next) {
+studentSchema.pre('save', function() {
   // Ensure department is uppercase
   if (this.department) {
     this.department = this.department.toString().trim().toUpperCase();
@@ -109,7 +109,6 @@ studentSchema.pre('save', function(next) {
     this.subjectCode = this.subjectCode.toString().trim().toUpperCase();
   }
   
-  next();
 });
 
 export default mongoose.model('Student', studentSchema);

@@ -1,13 +1,32 @@
 # ExamGrid – Smart seat allocation & live exam-day control
 
-ExamGrid is a web app for running university exams: scheduling, seating students in rooms, assigning invigilators, taking attendance in the exam hall, and emailing absentee and malpractice notices. Built for the exam-cell workflow at Aditya University; the organisation name is a setting (`VITE_ORG_NAME`, `ORG_NAME`), so the app itself is not tied to one college.
+ExamGrid is a full-stack web app that runs university exams end to end: exam schedules, automatic seat allocation, invigilator duties, attendance in the exam hall, and a live control board for the exam cell on the day itself. Built around the exam-cell workflow at Aditya University; the organisation name is a setting (`VITE_ORG_NAME`, `ORG_NAME`), so the app is not tied to one college.
+
+**Live demo:** https://examgrid-brown.vercel.app  
+(The free backend sleeps when idle, so the first request can take about a minute.)
+
+![Landing page](docs/screenshots/landing.png)
+
+## Highlights
+
+- **Mixed-seating planner** – seats several exams together so no student sits beside or behind someone writing the same paper (checkerboard placement, explains any unavoidable clashes).
+- **Live exam-day board** – every room's students, absentees and malpractice reports, refreshed every 10 seconds, with one-tap help requests from invigilators.
+- **Emergency room swap** – moves students, seat numbers, invigilator duty and recorded attendance to a free room in one step, suggesting the nearest room that fits.
+- **Role-based access** – admin, invigilator and student logins with JWT; every API route checks the role, and invigilators and students only see their own data.
+- **Excel in, Excel out** – bulk upload of rooms, exams, students, staff and users; flexible date parsing that gives the same result in every time zone.
+- **Tested** – 71 automated backend tests run the real server against an in-memory MongoDB.
+- **Responsive** – works on phones, so invigilators can mark attendance in the hall.
+
+| Live exam-day board | Seat allocation | Invigilator (phone) |
+|---|---|---|
+| ![Exam-day board](docs/screenshots/exam-day.png) | ![Seat allocation](docs/screenshots/seat-allocation.png) | ![Invigilator on a phone](docs/screenshots/invigilator-mobile.png) |
 
 This folder holds the whole project:
 
 | Folder | What it is |
 |---|---|
 | `/` (root) | React frontend |
-| `backend/` | The API: Node.js, Express and MongoDB, with Gmail email |
+| `backend/` | The API: Node.js, Express and MongoDB |
 
 ## Features
 
@@ -16,11 +35,11 @@ This folder holds the whole project:
 - **Exam day (live)** – the exam cell's control room during an exam session (see [Exam-day control](#exam-day-control)).
 - **Manage Rooms** – add, edit and delete rooms; import and export Excel.
 - **Exam Schedules** – add, edit and delete exams; import and export Excel.
-- **Allocate Seats** – upload students from Excel, pick an exam and a room type, and allocate seats. Before calling the server, the page checks that eligible students (same department, semester and subject code, and active) fit into the rooms free at that date and session. Allocations can be cleared, exported to Excel, or emailed to students.
+- **Allocate Seats** – upload students from Excel, pick an exam and a room type, and allocate seats. Before calling the server, the page checks that eligible students (same department, semester and subject code, and active) fit into the rooms free at that date and session. Allocations can be cleared or exported to Excel.
 - **Mixed seating** – on the same page, seat several exams of one session together in shared rooms, alternating papers so no one sits beside or behind a student writing the same paper (see [Mixed seating](#mixed-seating)).
-- **Allocate Faculty** – upload a staff list from Excel, then assign invigilators to each room that has students, automatically or by hand. Staff can be emailed their duties.
+- **Allocate Faculty** – upload a staff list from Excel, then assign invigilators to each room that has students, automatically or by hand.
 - **Add User** – create logins one at a time or in bulk from Excel.
-- **Send Mails** – for a chosen exam date and session, see how many students were absent or reported for malpractice, and send the notices.
+- **Send Mails** – for a chosen exam date and session, see how many students were absent or reported for malpractice. (Sending the notices by email is turned off; see [Known limitations](#known-limitations).)
 
 ### Student (`/dashboard/student`)
 - Today's exam with room, seat and invigilator, plus upcoming and past exams.
@@ -65,10 +84,10 @@ Swaps are not emailed. If students may not check the site, announce the change a
 
 ```
 Admin:        add rooms → add exam schedule → upload students → allocate seats
-              → allocate faculty → notify students and faculty
+              → allocate faculty
 Student:      log in → see room and seat → ask the chatbot for directions
 Invigilator:  log in → see room → mark attendance / report malpractice
-Admin:        Send Mails → absentee and malpractice notices
+Admin:        exam day → live board, help requests, room swaps
 ```
 
 ### Auto faculty allocation rule
@@ -85,7 +104,12 @@ A staff member counts as a lab technician when `designation` contains "lab" or "
 
 ## Tech stack
 
-React 19 · Vite 6 · Tailwind CSS 4 · React Router 7 · axios · xlsx + file-saver (Excel) · framer-motion · lucide-react / react-icons
+| Part | Tools |
+|---|---|
+| Frontend | React 19, Vite 6, Tailwind CSS 4, React Router 7, axios, SheetJS (Excel), framer-motion, lucide-react |
+| Backend | Node.js, Express, MongoDB with Mongoose 9, JWT (jsonwebtoken), bcryptjs |
+| Testing | node:test, mongodb-memory-server (71 tests) |
+| Hosting | Vercel (frontend), Render (API), MongoDB Atlas (database), all on free plans |
 
 ## Getting started
 
@@ -93,11 +117,11 @@ Requirements: Node.js 18 or newer.
 
 ### 1. Start the backend
 
-Needs a MongoDB: a local install, a MongoDB Atlas cluster, or the MongoDB binary the tests download (after one `npm test`):
+Needs a MongoDB: a local install, a MongoDB Atlas cluster, or the MongoDB binary the tests download (after one `npm test`; use the `mongod-…exe` file you find in that folder):
 
 ```bash
 cd backend
-.\node_modules\.cache\mongodb-memory-server\mongod-x64-win32-7.0.24.exe --dbpath .\.mongo-data --bind_ip 127.0.0.1
+.\node_modules\.cache\mongodb-memory-server\mongod-x64-win32-<version>.exe --dbpath .\.mongo-data --bind_ip 127.0.0.1
 ```
 
 Then, in another terminal:
@@ -105,11 +129,11 @@ Then, in another terminal:
 ```bash
 cd backend
 npm install
-cp .env.example .env    # then fill in MONGODB_URI, JWT_SECRET, EMAIL_USER, EMAIL_PASS
+cp .env.example .env    # then fill in MONGODB_URI and JWT_SECRET
 npm run dev             # or: npm start
 ```
 
-Open `http://localhost:5000/api/auth/init-admin` once to create the `admin` / `admin` account, then change its password. `EMAIL_PASS` must be a Gmail **app password**, not the account password.
+Open `http://localhost:5000/api/auth/init-admin` once to create the `admin` / `admin` account, then change its password.
 
 ### 2. Start the frontend
 
@@ -214,7 +238,7 @@ The frontend calls these endpoints under `VITE_API_URL`:
 | Mail | `POST /api/send-mails/counts`, `POST /api/send-mails/:type` |
 | Exam day | `GET /api/exam-day/board`, `GET /api/exam-day/swap-options`, `POST /api/exam-day/swap`, `POST /api/exam-day/alerts`, `GET /api/exam-day/alerts/mine`, `PATCH /api/exam-day/alerts/:id` (all take `date=yyyy-mm-dd&time=FN|AN`) |
 
-The real backend (`backend/`) is Node.js, Express and MongoDB (Mongoose), with bcrypt-hashed passwords, JWT login tokens (see [Access control](#access-control)) and Gmail email via Nodemailer. It reads `MONGODB_URI`, `JWT_SECRET`, `EMAIL_USER`, `EMAIL_PASS` and `PORT` (default 5000). Its CORS list allows `http://localhost:5173` plus any URLs in `CORS_ORIGINS` (comma-separated). `GET /api/auth/init-admin` creates an `admin` / `admin` account.
+The real backend (`backend/`) is Node.js, Express and MongoDB (Mongoose), with bcrypt-hashed passwords, and JWT login tokens (see [Access control](#access-control)). It reads `MONGODB_URI`, `JWT_SECRET` and `PORT` (default 5000). Its CORS list allows `http://localhost:5173` plus any URLs in `CORS_ORIGINS` (comma-separated). `GET /api/auth/init-admin` creates an `admin` / `admin` account.
 
 ### How the server allocates seats (`POST /api/allocate-seats`)
 1. Picks students with the exam's department and semester, active, with a matching `subjectCode` and the same `examDate`, sorted by `regNo`, with duplicates removed.
@@ -259,11 +283,3 @@ Login returns a JWT, valid for 8 hours. The frontend stores it in `sessionStorag
 | Admin | Everything: all writes, seat and faculty allocation, user management, emails, attendance for anyone, the live board and room swaps |
 
 These rules are enforced in `backend/middleware/auth.js` and on each route in `backend/server.js` and `backend/routes/`.
-
-## Starting a new Claude Code chat
-
-Open Claude Code in this folder (`ExamSeating-final`), so `CLAUDE.md` loads automatically. Then start with one line, for example:
-
-- "Read PROGRESS.md, then build printable PDFs (future work #1)."
-- "Help me deploy: Render + Vercel + Atlas."
-- "Test emails with my Gmail settings."
