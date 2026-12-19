@@ -34,6 +34,8 @@ import { todayISO } from '../utils/examDay';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider'; 
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const InvigilatorDashboard = ({ logout: propLogout }) => {
   const [invigilatorData, setInvigilatorData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -205,9 +207,11 @@ const {showToast} = useToast();
       
       setFacultyStats(stats);
       const activities = [
-        { type: 'exam', message: `Supervised ${stats.completedExams} exams this semester`, time: '2 days ago', icon: Award },
-        { type: 'attendance', message: `Maintained ${stats.averageAttendance}% average attendance`, time: '1 week ago', icon: TrendingUp },
-        { type: 'assignment', message: `Assigned to ${stats.totalExamsAssigned} examination duties`, time: '2 weeks ago', icon: Target }
+        { type: 'assignment', message: `${plural(stats.totalExamsAssigned, 'exam duty', 'exam duties')} assigned`, icon: Target },
+        { type: 'exam', message: `${plural(stats.completedExams, 'session', 'sessions')} supervised so far`, icon: Award },
+        { type: 'attendance', message: stats.totalStudentsSupervised > 0
+            ? `${stats.averageAttendance}% attendance across ${plural(stats.totalStudentsSupervised, 'recorded entry', 'recorded entries')}`
+            : 'No attendance recorded yet', icon: TrendingUp }
       ];
       
       setRecentActivity(activities);
@@ -722,7 +726,6 @@ const {showToast} = useToast();
                 </div>
                 <div className="flex-1">
                   <p className="text-sm text-[#111827]">{activity.message}</p>
-                  <p className="text-xs text-[#6b7487] mt-0.5">{activity.time}</p>
                 </div>
               </div>
             ))}
