@@ -1,0 +1,208 @@
+// End-to-end API tests: starts the real server against a throwaway in-memory
+// MongoDB and checks logins, access rules, uploads and seat allocation.
+// Run with: npm test   (the first run downloads a MongoDB binary, ~100 MB)
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer } from './helpers.js';
+
+const DATE = '2026-12-21';
+let srv;
+// Shared state, filled in as the tests run (they run in order).
+const s = {};
+const call = (...a) => srv.call(...a);
+const login = (...a) => srv.login(...a);
+
+before(async () => { srv = await startServer(); });
+after(async () => { await srv?.stop(); });
+
+// ---------- logins ----------
+
+test('health check is public', async () => {
+  assert.equal((await call('GET', '/api/health')).status, 200);
+});
+
+test('admin can log in after init-admin', async () => {
+  s.admin = await login('admin', 'admin', 'admin');
+  assert.ok(s.admin, 'no token returned');
+});
+
+test('wrong password is rejected', async () => {
+  const r = await call('POST', '/api/auth/login', { body: { role: 'admin', userId: 'admin', password: 'wrong' } });
+  assert.equal(r.status, 401);
+});
+
+test('protected routes need a login', async () => {
+  for (const [m, p] of [
+    ['GET', '/api/students'], ['GET', '/api/rooms'], ['GET', '/api/allocations'],
+    ['POST', '/api/send-mails/counts'], ['POST', '/api/auth/add'], ['GET', '/api/attendance/invigilator/FAC001'],
+  ]) {
+    assert.equal((await call(m, p, { body: {} })).status, 401, `${m} ${p}`);
+  }
+});
+
+test('a forged token is rejected', async () => {
+  assert.equal((await call('GET', '/api/rooms', { token: 'abc.def.ghi' })).status, 401);
+});
+
+// ---------- admin sets up an exam ----------
+
+test('admin adds users', async () => {
+  for (const body of [
+    { role: 'invigilator', userId: 'FAC001', name: 'Dr. One', password: 'p1' },
+    { role: 'invigilator', userId: 'FAC002', name: 'Dr. Two', password: 'p2' },
+    { role: 'student', userId: '22A91A0501', name: 'Aarav', password: 's1' },
+  ]) {
+    assert.ok((await call('POST', '/api/auth/add', { token: s.admin, body })).status < 300, body.userId);
+  }
+});
+
+test('admin creates a room', async () => {
+  const r = await call('POST', '/api/rooms', {
+    token: s.admin,
+    body: { room_no: 'A101', floor_no: 1, block: 'BG', capacity: 30, room_type: 'classroom' },
+  });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+});
+
+test('room bulk upload accepts ground floor and "Drawing Hall"', async () => {
+  const r = await call('POST', '/api/rooms/bulk', {
+    token: s.admin,
+    body: [
+      { room_no: 'G001', floor_no: 0, block: 'BG', capacity: 20, room_type: 'classroom' },
+      { room_no: 'DH1', floor_no: 2, block: 'BG', capacity: 40, room_type: 'Drawing Hall' },
+    ],
+  });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  const rooms = (await call('GET', '/api/rooms', { token: s.admin })).data;
+  assert.equal(rooms.find((x) => x.room_no === 'G001')?.floor_no, 0);
+  assert.equal(rooms.find((x) => x.room_no === 'DH1')?.room_type, 'drawinghall');
+});
+
+test('admin creates two exams in the same session', async () => {
+  const os = await call('POST', '/api/exam-schedules', {
+    token: s.admin,
+    body: { date: DATE, time: 'FN', subject: 'OS', subjectCode: 'CS301', department: 'CS', semester: '5', type: 'regular' },
+  });
+  const db = await call('POST', '/api/exam-schedules', {
+    token: s.admin,
+    body: { date: DATE, time: 'FN', subject: 'DB', subjectCode: 'CS302', department: 'CS', semester: '5', type: 'regular' },
+  });
+  assert.ok(os.status < 300 && db.status < 300, JSON.stringify([os.data, db.data]));
+  s.examId = os.data?._id || os.data?.exam?._id;
+  s.otherExamId = db.data?._id || db.data?.exam?._id;
+  assert.ok(s.examId && s.otherExamId);
+});
+
+test('exam bulk upload stores dates as UTC midnight (works without a replica set)', async () => {
+  const r = await call('POST', '/api/exam-schedules/bulk', {
+    token: s.admin,
+    body: [
+      { date: '2026-12-22', time: 'FN', subject: 'X', subjectCode: 'CS901', department: 'CSE', semester: '5' },
+      { date: 46378, time: 'AN', subject: 'Y', subjectCode: 'CS902', department: 'CSE', semester: '5' },
+    ],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const all = (await call('GET', '/api/exam-schedules', { token: s.admin })).data;
+  assert.equal(all.find((e) => e.subjectCode === 'CS901')?.date, '2026-12-22T00:00:00.000Z');
+  assert.equal(all.find((e) => e.subjectCode === 'CS902')?.date, '2026-12-22T00:00:00.000Z');
+});
+
+test('admin uploads students', async () => {
+  const r = await call('POST', '/api/students/bulk', {
+    token: s.admin,
+    body: [
+      { name: 'Aarav', regNo: '22A91A0501', department: 'CS', semester: '5', examDate: DATE, subject: 'OS', subjectCode: 'CS301' },
+      { name: 'Priya', regNo: '22A91A0502', department: 'CS', semester: '5', examDate: DATE, subject: 'OS', subjectCode: 'CS301' },
+    ],
+  });
+  assert.ok(r.status < 300, JSON.stringify(r.data).slice(0, 300));
+});
+
+test('"Conflicting Exams" leaves out the exam being allocated', async () => {
+  const r = await call('GET', `/api/room-availability?date=${DATE}&time=FN&examId=${s.examId}`, { token: s.admin });
+  assert.equal(r.status, 200);
+  const codes = r.data.conflictingExams.map((e) => e.subjectCode);
+  assert.deepEqual(codes, ['CS302']);
+});
+
+test('admin allocates seats', async () => {
+  const r = await call('POST', '/api/allocate-seats', { token: s.admin, body: { examId: s.examId, roomType: 'classroom' } });
+  assert.ok(r.status < 300, JSON.stringify(r.data).slice(0, 300));
+  assert.equal(r.data.allocations.length, 2);
+  s.usedRoom = r.data.allocations[0].room?.room_no ?? r.data.allocations[0].room;
+});
+
+test('a room used by one exam shows as occupied for the other exam in that session', async () => {
+  const other = (await call('GET', `/api/room-availability?date=${DATE}&time=FN&examId=${s.otherExamId}`, { token: s.admin })).data;
+  assert.equal(other.occupiedRooms.count, 1);
+  assert.deepEqual(other.conflictingExams.map((e) => e.subjectCode), ['CS301']);
+  // ...but not for the exam that holds it, so it can be re-allocated.
+  const self = (await call('GET', `/api/room-availability?date=${DATE}&time=FN&examId=${s.examId}`, { token: s.admin })).data;
+  assert.equal(self.occupiedRooms.count, 0);
+});
+
+test('admin sees all students', async () => {
+  assert.equal((await call('GET', '/api/students', { token: s.admin })).data.length, 2);
+});
+
+// ---------- student ----------
+
+test('student sees only their own record and seat', async () => {
+  s.student = await login('student', '22A91A0501', 's1');
+  assert.ok(s.student);
+  const mine = (await call('GET', '/api/students', { token: s.student })).data;
+  assert.deepEqual(mine.map((x) => x.regNo), ['22a91a0501']);
+  const seats = (await call('GET', '/api/allocations', { token: s.student })).data;
+  assert.deepEqual(seats.map((x) => x.student.regNo), ['22a91a0501']);
+});
+
+test('student can read exams and faculty duty lists', async () => {
+  assert.equal((await call('GET', '/api/exam-schedules', { token: s.student })).status, 200);
+  assert.equal((await call('GET', '/api/faculty-allocations', { token: s.student })).status, 200);
+});
+
+test('student is blocked from admin actions', async () => {
+  const t = s.student;
+  for (const [m, p, body] of [
+    ['GET', '/api/students/stats'],
+    ['POST', '/api/rooms', { room_no: 'X' }],
+    ['POST', '/api/allocate-seats', { examId: s.examId, roomType: 'classroom' }],
+    ['DELETE', `/api/allocations/exam/${s.examId}`],
+    ['POST', '/api/auth/add', { role: 'admin', userId: 'evil', name: 'e', password: 'e' }],
+    ['GET', '/api/attendance/invigilator/FAC001'],
+    ['POST', '/api/send-mails/counts', {}],
+    ['POST', '/api/exam-schedules/bulk', []],
+  ]) {
+    assert.equal((await call(m, p, { token: t, body })).status, 403, `${m} ${p}`);
+  }
+});
+
+// ---------- invigilator ----------
+
+test('invigilator can read only their own duties', async () => {
+  const fac = await login('invigilator', 'FAC001', 'p1');
+  assert.ok(fac);
+  assert.ok(![401, 403].includes((await call('GET', '/api/attendance/invigilator/FAC001', { token: fac })).status));
+  assert.equal((await call('GET', '/api/attendance/invigilator/FAC002', { token: fac })).status, 403);
+  assert.equal((await call('POST', '/api/attendance/mark-attendance', { token: fac, body: { facultyId: 'FAC002' } })).status, 403);
+  assert.equal((await call('GET', '/api/attendance/debug/FAC001', { token: fac })).status, 403);
+  assert.equal((await call('POST', '/api/faculty-allocations', { token: fac, body: {} })).status, 403);
+});
+
+test('admin can read any duties and mail counts', async () => {
+  assert.ok(![401, 403].includes((await call('GET', '/api/attendance/invigilator/FAC002', { token: s.admin })).status));
+  assert.equal((await call('POST', '/api/send-mails/counts', { token: s.admin, body: { examDate: DATE, examTime: 'FN' } })).status, 200);
+});
+
+// ---------- misc ----------
+
+test('change-password checks the current password', async () => {
+  const r = await call('POST', '/api/auth/change-password', {
+    body: { role: 'student', userId: '22A91A0501', currentPassword: 'bad', newPassword: 'n' },
+  });
+  assert.equal(r.status, 401);
+});
+
+test('login tokens are never written to the server log', () => {
+  assert.ok(!srv.log.includes(s.admin));
+});

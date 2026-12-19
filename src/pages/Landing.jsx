@@ -1,0 +1,214 @@
+import { Link } from 'react-router-dom';
+import {
+  ArrowRight, ChevronDown, FileSpreadsheet, LayoutGrid, UserCheck, Radio,
+  ShieldCheck, ClipboardCheck, GraduationCap, Shuffle, RefreshCw, Lock, Settings2, AlertTriangle,
+} from 'lucide-react';
+import AppLogo from '../components/AppLogo';
+import { APP_NAME, ORG_NAME, ORG_SUBTITLE } from '../config';
+
+const steps = [
+  { icon: FileSpreadsheet, title: 'Upload Excel', text: 'Rooms, exam schedules, students and faculty in bulk, with templates included.' },
+  { icon: LayoutGrid, title: 'Auto-seat students', text: 'Fills rooms by capacity, with mixed seating so neighbours write different papers.' },
+  { icon: UserCheck, title: 'Assign invigilators', text: 'Smart Allocate picks faculty and lab staff for each room by its size.' },
+  { icon: Radio, title: 'Go live', text: 'Attendance, malpractice and help requests reach the live board in seconds.' },
+];
+
+const roles = [
+  { icon: ShieldCheck, title: 'Admin', items: ['Schedules, rooms and users', 'Seat and duty allocation', 'Live exam-day board', 'Emergency room swaps'] },
+  { icon: ClipboardCheck, title: 'Invigilator', items: ['Assigned room and seat chart', 'One-tap attendance', 'Report malpractice', 'Help button to the exam cell'] },
+  { icon: GraduationCap, title: 'Student', items: ['Upcoming exams', 'Room, block and seat number', 'Invigilator name', 'Countdown to the exam'] },
+];
+
+const features = [
+  { icon: Shuffle, title: 'Mixed seating', text: 'Several exams share a room without same-paper neighbours.' },
+  { icon: Radio, title: 'Live exam-day board', text: 'Every room, every alert, updated in seconds.' },
+  { icon: RefreshCw, title: 'Emergency room swap', text: 'Move a whole room to a spare hall in one step.' },
+  { icon: FileSpreadsheet, title: 'Excel import & export', text: 'Bulk uploads, seating sheets and duty reports.' },
+  { icon: Lock, title: 'Role-based login', text: 'JWT sessions with per-role access rules.' },
+  { icon: Settings2, title: 'Auto duty allocation', text: 'Invigilators matched to rooms by student count.' },
+];
+
+// Example data for the hero preview only.
+const demoRooms = [
+  { no: 'G001', exam: 'CS301 · 30 students', staff: 'Invigilator A', help: true },
+  { no: 'A101', exam: 'CS301 + CS302 · 30', staff: 'Invigilator B' },
+  { no: 'A102', exam: 'CS302 · 28 students', staff: 'Invigilator C' },
+  { no: 'B201', exam: 'EC301 · 36 students', staff: 'Invigilator D' },
+  { no: 'B202', exam: 'EC302 · 30 students', staff: 'Invigilator E' },
+  { no: 'L301', exam: 'ME301 · 30 students', staff: 'Invigilator F' },
+];
+
+const SignIn = ({ className = '' }) => (
+  <Link
+    to="/login"
+    className={`inline-flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-[#1e3a8a] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1e40af] transition-colors ${className}`}
+  >
+    Sign in <ArrowRight className="h-4 w-4" />
+  </Link>
+);
+
+const SectionTitle = ({ eyebrow, title }) => (
+  <>
+    <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#1e3a8a]">{eyebrow}</p>
+    <h2 className="mt-2 mb-10 text-2xl sm:text-3xl font-bold tracking-tight text-[#111827]">{title}</h2>
+  </>
+);
+
+const Landing = () => (
+  <div className="min-h-screen bg-[#f5f7fa] text-[#111827]">
+    {/* Top bar */}
+    <header className="bg-white border-b border-gray-900/8">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 h-16 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <AppLogo size={36} />
+          <div className="leading-tight">
+            <div className="font-bold text-lg">{APP_NAME}</div>
+            {ORG_NAME && <div className="hidden sm:block text-xs text-gray-500">{ORG_SUBTITLE}</div>}
+          </div>
+        </div>
+        <SignIn className="px-4 py-2" />
+      </div>
+    </header>
+
+    {/* Hero */}
+    <section className="bg-[#0b0d14] text-[#eef0f5]">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 py-16 lg:py-24 grid lg:grid-cols-2 gap-12 items-center">
+        <div>
+          <span className="inline-block rounded-full border border-blue-300/35 px-3 py-1 text-xs text-blue-300 mb-6">
+            {ORG_NAME ? `For the ${ORG_NAME} Examination Cell` : 'For university examination cells'}
+          </span>
+          <h1 className="text-4xl sm:text-5xl font-bold leading-[1.08] tracking-tight">
+            Smart seat allocation<br />& <span className="text-blue-400">live exam-day control</span>
+          </h1>
+          <p className="mt-6 mb-8 max-w-lg text-lg leading-relaxed text-[#a3a9b8]">
+            Plan seating, assign invigilators and run every exam session from one dashboard, from the
+            Excel upload to the last attendance mark.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <SignIn />
+            <a
+              href="#how"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-5 py-3 text-sm font-semibold hover:bg-white/5 transition-colors"
+            >
+              How it works <ChevronDown className="h-4 w-4" />
+            </a>
+          </div>
+        </div>
+
+        {/* Example live board */}
+        <div className="rounded-2xl bg-white p-5 text-[#111827] shadow-[0_30px_80px_rgba(0,0,0,0.45)]" aria-label="Example of the live exam-day board">
+          <div className="flex items-center justify-between mb-4">
+            <span className="font-semibold text-sm">Exam day · FN session</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Example</span>
+          </div>
+          <div className="grid grid-cols-4 gap-2 mb-4">
+            {[['6', 'Rooms in use'], ['184', 'Students'], ['7', 'Absent'], ['1', 'Help request']].map(([n, l]) => (
+              <div key={l} className="rounded-lg border border-gray-900/8 p-2.5">
+                <div className="text-xl font-bold">{n}</div>
+                <div className="text-[11px] text-gray-500">{l}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mb-4 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            <span className="flex items-center gap-1.5"><AlertTriangle className="h-3.5 w-3.5" /> G001 · Need answer sheets</span>
+            <span>just now</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {demoRooms.map((r) => (
+              <div key={r.no} className="rounded-lg border border-gray-900/8 p-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold">{r.no}</span>
+                  <span className={r.help ? 'text-amber-700' : 'text-emerald-600'}>{r.help ? 'Help' : 'Running'}</span>
+                </div>
+                <p className="mt-1 text-gray-500">{r.exam}<br />{r.staff}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {/* How it works */}
+    <section id="how" className="py-20">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <SectionTitle eyebrow="How it works" title="From spreadsheet to exam hall in four steps" />
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {steps.map((s, i) => (
+            <div key={s.title} className="rounded-xl border border-gray-900/8 bg-white p-6">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-[#1e3a8a] text-sm font-bold text-white">{i + 1}</span>
+                <s.icon className="h-5 w-5 text-[#1e3a8a]" strokeWidth={1.75} />
+              </div>
+              <h3 className="mb-2 font-semibold">{s.title}</h3>
+              <p className="text-sm leading-relaxed text-[#4b5565]">{s.text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    {/* Roles */}
+    <section className="bg-white py-20">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <SectionTitle eyebrow="Built for every role" title="One system, three views" />
+        <div className="grid md:grid-cols-3 gap-5">
+          {roles.map((r) => (
+            <div key={r.title} className="rounded-xl border border-gray-900/8 p-7">
+              <div className="mb-4 grid h-11 w-11 place-items-center rounded-lg bg-blue-50 text-[#1e3a8a]">
+                <r.icon className="h-5 w-5" strokeWidth={1.75} />
+              </div>
+              <h3 className="mb-3 text-lg font-semibold">{r.title}</h3>
+              <ul className="space-y-1.5 text-sm text-[#4b5565]">
+                {r.items.map((it) => (
+                  <li key={it}><span className="mr-1.5 font-bold text-[#1e3a8a]">✓</span>{it}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    {/* Features + CTA */}
+    <section className="py-20">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <SectionTitle eyebrow="Features" title="Everything the exam cell needs" />
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {features.map((f) => (
+            <div key={f.title} className="flex gap-4 rounded-xl border border-gray-900/8 bg-white p-5">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-[#1e3a8a]">
+                <f.icon className="h-5 w-5" strokeWidth={1.75} />
+              </div>
+              <div>
+                <h3 className="mb-1 font-semibold">{f.title}</h3>
+                <p className="text-sm text-[#4b5565]">{f.text}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-14 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 rounded-2xl bg-[#1e3a8a] p-8 sm:p-12 text-white">
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-bold">Ready for exam day?</h2>
+            <p className="mt-2 text-blue-200">Sign in as admin, invigilator or student.</p>
+          </div>
+          <Link
+            to="/login"
+            className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-3 text-sm font-semibold text-[#1e3a8a] hover:bg-blue-50 transition-colors"
+          >
+            Sign in <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </section>
+
+    <footer className="border-t border-gray-900/8 py-7 text-sm text-gray-500">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8 flex flex-col sm:flex-row justify-between gap-2">
+        <span>{APP_NAME} · {ORG_SUBTITLE}</span>
+        <span>© {new Date().getFullYear()}</span>
+      </div>
+    </footer>
+  </div>
+);
+
+export default Landing;

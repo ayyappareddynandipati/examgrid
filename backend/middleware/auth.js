@@ -1,0 +1,51 @@
+import jwt from 'jsonwebtoken';
+
+// Reads "Authorization: Bearer <token>" and puts { userId, name, role } on req.user.
+export const authenticate = (req, res, next) => {
+  const header = req.headers.authorization || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+
+  if (!token) {
+    return res.status(401).json({ success: false, msg: 'Please log in' });
+  }
+
+  try {
+    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    next();
+  } catch {
+    res.status(401).json({ success: false, msg: 'Session expired, please log in again' });
+  }
+};
+
+// Allows only the given roles. Use after authenticate.
+export const authorize = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    return res.status(403).json({ success: false, msg: 'You do not have access to this' });
+  }
+  next();
+};
+
+// Any logged-in user may read (GET); only admins may create, change or delete.
+export const adminForWrites = (req, res, next) => {
+  if (req.method === 'GET' || req.user?.role === 'admin') return next();
+  return res.status(403).json({ success: false, msg: 'Only admins can change this' });
+};
+
+// An invigilator may only act as themselves; admins may act for anyone.
+// Checks req.params.facultyId and req.body.facultyId when present.
+export const selfOrAdmin = (req, res, next) => {
+  if (req.user?.role === 'admin') return next();
+  const claimed = req.params.facultyId ?? req.body?.facultyId;
+  if (claimed !== undefined && String(claimed) !== String(req.user?.userId)) {
+    return res.status(403).json({ success: false, msg: 'You can only access your own duties' });
+  }
+  next();
+};
+
+// Students may only read the list endpoint (GET /); the controller then
+// returns only their own data. Other roles pass through.
+export const studentListOnly = (req, res, next) => {
+  if (req.user?.role !== 'student') return next();
+  if (req.method === 'GET' && (req.path === '/' || req.path === '')) return next();
+  return res.status(403).json({ success: false, msg: 'You do not have access to this' });
+};

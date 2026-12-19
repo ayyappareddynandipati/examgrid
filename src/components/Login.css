@@ -1,0 +1,303 @@
+:root {
+  --primary-color: #111827;
+  --secondary-color: #1e3a8a;
+  --secondary-hover: #172554;
+  --surface-page: #f5f7fa;
+  --surface-raised: #eceff4;
+  --hairline: rgba(17, 24, 39, 0.08);
+  --muted-text: #6b7487;
+  --secondary-text: #4b5565;
+  --ease-unslop: cubic-bezier(0.22, 1, 0.36, 1);
+  --border-radius: 12px;
+}
+
+.auth-page-container {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--surface-page);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  color: var(--primary-color);
+  line-height: 1.5;
+}
+
+.login-container {
+  width: 100%;
+  max-width: 440px;
+  padding: 32px;
+  background: #ffffff;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.04);
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  animation: fadeIn 0.35s var(--ease-unslop) forwards;
+}
+
+.logo-container {
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.university-logo {
+  max-width: 148px;
+  height: auto;
+  object-fit: contain;
+}
+
+.app-name {
+  color: var(--primary-color);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin-bottom: 24px;
+}
+
+.role-buttons {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 24px;
+  background: var(--surface-raised);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+}
+
+.role-buttons .button-tag,
+#button-tag {
+  flex: 1;
+  height: 36px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  color: var(--secondary-text);
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 13px;
+  font-family: inherit;
+  transition: background-color 150ms var(--ease-unslop), color 150ms var(--ease-unslop);
+}
+
+.role-buttons .button-tag.active,
+#button-tag.active {
+  background: #ffffff;
+  color: var(--primary-color);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.slider {
+  overflow: hidden;
+  width: 100%;
+  min-height: 296px;
+  position: relative;
+}
+
+.slides {
+  display: flex;
+  width: 300%;
+  transition: transform 0.32s var(--ease-unslop);
+}
+
+.slide {
+  flex: 0 0 33.3333%;
+  width: 100%;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.icon {
+  margin-bottom: 12px;
+  color: var(--secondary-color);
+  height: 44px;
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 58, 138, 0.08);
+  border-radius: 10px;
+}
+
+.heading-3 {
+  margin: 0 0 16px 0;
+  color: var(--primary-color);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.input-tag {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(17, 24, 39, 0.14);
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--primary-color);
+  box-sizing: border-box;
+  background: #ffffff;
+  font-family: inherit;
+  transition: border-color 150ms var(--ease-unslop), box-shadow 150ms var(--ease-unslop);
+}
+
+.input-tag::placeholder {
+  color: var(--muted-text);
+}
+
+.input-tag:focus {
+  outline: none;
+  border-color: var(--secondary-color);
+  box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.12);
+}
+
+.login-button {
+  width: 100%;
+  height: 40px;
+  padding: 0 16px;
+  background: var(--secondary-color);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  margin-top: 8px;
+  transition: background-color 150ms var(--ease-unslop), transform 150ms var(--ease-unslop);
+}
+
+.login-button:hover {
+  background: var(--secondary-hover);
+}
+
+.login-button:active {
+  transform: scale(0.98);
+}
+
+.password-input-container {
+  position: relative;
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.password-input-container .input-tag {
+  margin-bottom: 0;
+  padding-right: 40px;
+}
+
+.toggle-password {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--muted-text);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  transition: color 150ms var(--ease-unslop), background-color 150ms var(--ease-unslop);
+}
+
+.toggle-password:hover {
+  color: var(--primary-color);
+  background-color: var(--surface-raised);
+}
+
+.change-password-link {
+  display: inline-block;
+  margin-top: 16px;
+  color: var(--secondary-text);
+  cursor: pointer;
+  font-size: 13px;
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 150ms var(--ease-unslop);
+}
+
+.change-password-link:hover {
+  color: var(--secondary-color);
+}
+
+.password-form-container {
+  width: 100%;
+}
+
+.password-form-container form {
+  display: flex;
+  flex-direction: column;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--secondary-text);
+  cursor: pointer;
+  font-size: 13px;
+  text-decoration: none;
+  font-weight: 500;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  transition: color 150ms var(--ease-unslop);
+}
+
+.back-link:hover {
+  color: var(--secondary-color);
+}
+
+.loader-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 16px 0;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.button-tag:focus-visible,
+#button-tag:focus-visible,
+.input-tag:focus-visible,
+.change-password-link:focus-visible,
+.toggle-password:focus-visible,
+.back-link:focus-visible,
+.login-button:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .login-container {
+    padding: 24px 20px;
+  }
+}
+
+.app-org {
+  color: #6b7280;
+  font-size: 13px;
+  font-weight: 400;
+  margin-top: 4px;
+}
