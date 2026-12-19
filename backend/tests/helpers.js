@@ -5,7 +5,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_DIR = fileURLToPath(new URL('..', import.meta.url));
 
-export async function startServer() {
+export async function startServer(extraEnv = {}) {
   const port = 5100 + Math.floor(Math.random() * 800);
   const base = `http://localhost:${port}`;
   const mongo = await MongoMemoryServer.create();
@@ -18,10 +18,11 @@ export async function startServer() {
       PORT: String(port),
       EMAIL_USER: '',
       EMAIL_PASS: '',
+      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const ctx = { log: '' };
+  const ctx = { log: '', base };
   server.stdout.on('data', (d) => (ctx.log += d));
   server.stderr.on('data', (d) => (ctx.log += d));
 

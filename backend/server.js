@@ -12,6 +12,7 @@ import authRoutes from './routes/authRoutes.js'
 import attendanceRoutes from './routes/attendanceRoutes.js';
 import sendMailsRoutes from './routes/Sendmailsroute.js';
 import examDayRoutes from './routes/examDayRoutes.js';
+import demoRoutes from './routes/demoRoutes.js';
 import { authenticate, authorize, adminForWrites, studentListOnly } from './middleware/auth.js';
 dotenv.config();
 
@@ -56,6 +57,7 @@ app.use('/api/faculty-allocations', authenticate, adminForWrites, facultyAllocat
 app.use('/api/attendance', authenticate, authorize('invigilator', 'admin'), attendanceRoutes);
 app.use('/api/send-mails', authenticate, authorize('admin'), sendMailsRoutes);
 app.use('/api/exam-day', authenticate, examDayRoutes); // live board, room swap, help alerts
+app.use('/api/demo', demoRoutes); // demo data refresh, protected by DEMO_REFRESH_KEY
 app.use('/api', seatAllocationRoutes); // checks are set per route in the routes file
 
 app.get('/api/health', (req, res) => {

@@ -5,6 +5,13 @@ ExamGrid is a full-stack web app that runs university exams end to end: exam sch
 **Live demo:** https://examgrid-brown.vercel.app  
 (The free backend sleeps when idle, so the first request can take about a minute.)
 
+**Try it** – the demo data moves with the calendar, so there is always an exam today:
+
+| Sign in as | User ID | Password | You'll see |
+|---|---|---|---|
+| Student | `22A91A0501` | `pass123` | today's hall ticket: room, seat and invigilator |
+| Invigilator | `FAC001` | `pass123` | today's seat chart, attendance and help buttons |
+
 ![Landing page](docs/screenshots/landing.png)
 
 ## Highlights
@@ -14,7 +21,7 @@ ExamGrid is a full-stack web app that runs university exams end to end: exam sch
 - **Emergency room swap** – moves students, seat numbers, invigilator duty and recorded attendance to a free room in one step, suggesting the nearest room that fits.
 - **Role-based access** – admin, invigilator and student logins with JWT; every API route checks the role, and invigilators and students only see their own data.
 - **Excel in, Excel out** – bulk upload of rooms, exams, students, staff and users; flexible date parsing that gives the same result in every time zone.
-- **Tested** – 71 automated backend tests run the real server against an in-memory MongoDB.
+- **Tested** – 78 automated backend tests run the real server against an in-memory MongoDB.
 - **Responsive** – works on phones, so invigilators can mark attendance in the hall.
 
 | Live exam-day board | Seat allocation | Invigilator (phone) |
@@ -108,7 +115,7 @@ A staff member counts as a lab technician when `designation` contains "lab" or "
 |---|---|
 | Frontend | React 19, Vite 6, Tailwind CSS 4, React Router 7, axios, SheetJS (Excel), framer-motion, lucide-react |
 | Backend | Node.js, Express, MongoDB with Mongoose 9, JWT (jsonwebtoken), bcryptjs |
-| Testing | node:test, mongodb-memory-server (71 tests) |
+| Testing | node:test, mongodb-memory-server (78 tests) |
 | Hosting | Vercel (frontend), Render (API), MongoDB Atlas (database), all on free plans |
 
 ## Getting started
@@ -154,6 +161,8 @@ npm run lint      # ESLint
 The frontend is set up for **Vercel**. `vercel.json` sends every path to `index.html` so client-side routes work on refresh. Set `VITE_API_URL` in the Vercel project's environment variables. Because Vite builds it into the bundle, redeploy after changing it.
 
 The backend can run on any Node host, such as Render (`render.yaml`). Set `CORS_ORIGINS` to the frontend address (e.g. `https://examgrid.vercel.app`), or the browser's CORS check will block requests.
+
+**Daily demo refresh (optional).** Set `DEMO_REFRESH_KEY` to a long random value and have a scheduler (e.g. cron-job.org) send `POST /api/demo/refresh` once a day with the header `X-Demo-Key: <that value>`. It rebuilds only the demo exams (CS301, EC301, CS302, CS303, EC302) around today's date in `DEMO_TIMEZONE` (default `Asia/Kolkata`): a mixed-seating session this forenoon, one this afternoon and two on the following days, with seats and invigilators assigned. Attendance, help requests and room swaps on those exams are cleared, and the demo logins are reset to `pass123`. Other exams are not touched. Without the key the route answers 404.
 
 ## Excel import formats
 
