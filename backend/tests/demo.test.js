@@ -203,3 +203,36 @@ test('the demo invigilator has a room in both sessions today', async () => {
     assert.ok(r.data.students.length > 0, time);
   }
 });
+
+// Every route that can change data, for every demo login: all must be refused
+// by the read-only check before they reach the route.
+const WRITE_ROUTES = [
+  ['POST', '/api/auth/add'], ['POST', '/api/auth/add-multiple'],
+  ['POST', '/api/rooms'], ['PUT', '/api/rooms/x'], ['DELETE', '/api/rooms/x'], ['POST', '/api/rooms/bulk'],
+  ['POST', '/api/exam-schedules'], ['PUT', '/api/exam-schedules/x'], ['DELETE', '/api/exam-schedules/x'], ['POST', '/api/exam-schedules/bulk'],
+  ['POST', '/api/students'], ['PUT', '/api/students/x'], ['DELETE', '/api/students/x'], ['POST', '/api/students/bulk'],
+  ['POST', '/api/faculty-allocations'], ['PUT', '/api/faculty-allocations/x'], ['DELETE', '/api/faculty-allocations/x'],
+  ['POST', '/api/faculty-allocations/bulk'], ['POST', '/api/faculty-allocations/clear'], ['POST', '/api/faculty-allocations/notify'],
+  ['POST', '/api/attendance/mark-attendance'], ['POST', '/api/attendance/report-malpractice'],
+  ['POST', '/api/send-mails'], ['POST', '/api/send-mails/absentees'], ['POST', '/api/send-mails/malpractice'],
+  ['POST', '/api/exam-day/swap'], ['POST', '/api/exam-day/alerts'], ['PATCH', '/api/exam-day/alerts/x'],
+  ['POST', '/api/allocate-seats'], ['POST', '/api/allocate-session'], ['DELETE', '/api/allocations/x'],
+  ['DELETE', '/api/allocations/exam/x'], ['POST', '/api/notify-students'],
+];
+
+test('every demo login is refused on every route that changes data', async () => {
+  const logins = [['admin', 'demo-admin'], ['invigilator', 'FAC001'], ['student', '22A91A0501']];
+  const before = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data.summary;
+  for (const [role, userId] of logins) {
+    const token = await s.login(role, userId, 'pass123');
+    for (const [method, path] of WRITE_ROUTES) {
+      const r = await s.call(method, path, { token, body: { date: TODAY, time: 'FN' } });
+      assert.equal(r.status, 403, `${userId} ${method} ${path} -> ${r.status}`);
+      assert.equal(r.data.readOnly, true, `${userId} ${method} ${path}`);
+    }
+    const pw = await s.call('POST', '/api/auth/change-password', { body: { role, userId, currentPassword: 'pass123', newPassword: 'hacked123' } });
+    assert.equal(pw.status, 403, `${userId} change-password`);
+  }
+  const after = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data.summary;
+  assert.deepEqual(after, before);
+});

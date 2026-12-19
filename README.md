@@ -22,7 +22,7 @@ ExamGrid is a full-stack web app that runs university exams end to end: exam sch
 - **Emergency room swap** – moves students, seat numbers, invigilator duty and recorded attendance to a free room in one step, suggesting the nearest room that fits.
 - **Role-based access** – admin, invigilator and student logins with JWT; every API route checks the role, and invigilators and students only see their own data.
 - **Excel in, Excel out** – bulk upload of rooms, exams, students, staff and users; flexible date parsing that gives the same result in every time zone.
-- **Tested** – 84 automated backend tests run the real server against an in-memory MongoDB.
+- **Tested** – 85 automated backend tests run the real server against an in-memory MongoDB.
 - **Responsive** – works on phones, so invigilators can mark attendance in the hall.
 
 | Live exam-day board | Seat allocation | Invigilator (phone) |
@@ -116,7 +116,7 @@ A staff member counts as a lab technician when `designation` contains "lab" or "
 |---|---|
 | Frontend | React 19, Vite 6, Tailwind CSS 4, React Router 7, axios, SheetJS (Excel), framer-motion, lucide-react |
 | Backend | Node.js, Express, MongoDB with Mongoose 9, JWT (jsonwebtoken), bcryptjs |
-| Testing | node:test, mongodb-memory-server (84 tests) |
+| Testing | node:test, mongodb-memory-server (85 tests) |
 | Hosting | Vercel (frontend), Render (API), MongoDB Atlas (database), all on free plans |
 
 ## Getting started
