@@ -109,11 +109,63 @@ test('running it again replaces the demo instead of adding to it', async () => {
   assert.equal(board.summary.openAlerts, 0);
 });
 
-test('demo passwords are reset by the refresh', async () => {
-  const changed = await s.call('POST', '/api/auth/change-password', {
-    body: { role: 'student', userId: '22A91A0501', currentPassword: 'pass123', newPassword: 'hijacked1' },
+test('demo logins cannot change their password', async () => {
+  for (const [role, userId] of [['student', '22A91A0501'], ['invigilator', 'FAC001'], ['admin', 'demo-admin']]) {
+    const r = await s.call('POST', '/api/auth/change-password', {
+      body: { role, userId, currentPassword: 'pass123', newPassword: 'hijacked1' },
+    });
+    assert.equal(r.status, 403, `${userId}: ${JSON.stringify(r.data)}`);
+    assert.ok(await s.login(role, userId, 'pass123'));
+  }
+});
+
+test('demo admin can view everything', async () => {
+  const res = await s.call('POST', '/api/auth/login', { body: { role: 'admin', userId: 'demo-admin', password: 'pass123' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.user.readOnly, true);
+  const t = res.data.token;
+  for (const path of ['/api/rooms', '/api/exam-schedules', '/api/students', '/api/allocations', '/api/faculty-allocations',
+    `/api/exam-day/board?date=${TODAY}&time=FN`, '/api/auth/export-users']) {
+    assert.equal((await s.call('GET', path, { token: t })).status, 200, path);
+  }
+  const counts = await s.call('POST', '/api/send-mails/counts', { token: t, body: { examDate: TODAY, examTime: 'FN' } });
+  assert.equal(counts.status, 200, JSON.stringify(counts.data));
+});
+
+test('demo admin cannot change anything', async () => {
+  const t = await s.login('admin', 'demo-admin', 'pass123');
+  const rooms = (await s.call('GET', '/api/rooms', { token: t })).data;
+  const room = rooms[0]._id;
+  const exam = (await s.call('GET', '/api/exam-schedules', { token: t })).data;
+  const examId = (Array.isArray(exam) ? exam : exam.data)[0]._id;
+  const writes = [
+    ['POST', '/api/rooms', { room_no: 'X1', floor_no: 1, block: 'X', capacity: 10, room_type: 'classroom' }],
+    ['PUT', `/api/rooms/${room}`, { capacity: 1 }],
+    ['DELETE', `/api/rooms/${room}`],
+    ['DELETE', `/api/allocations/exam/${examId}`],
+    ['POST', '/api/allocate-seats', { examId, roomType: 'classroom' }],
+    ['POST', '/api/faculty-allocations/clear', {}],
+    ['POST', '/api/auth/add', { userId: 'x', name: 'x', password: 'x', role: 'admin' }],
+    ['POST', '/api/attendance/mark-attendance', {}],
+    ['POST', '/api/exam-day/swap', {}],
+  ];
+  for (const [method, path, body] of writes) {
+    const r = await s.call(method, path, { token: t, body });
+    assert.equal(r.status, 403, `${method} ${path}: ${JSON.stringify(r.data)}`);
+    assert.equal(r.data.readOnly, true);
+  }
+  assert.equal((await s.call('GET', '/api/rooms', { token: t })).data.length, rooms.length);
+});
+
+test('user export never includes password hashes', async () => {
+  const { users } = (await s.call('GET', '/api/auth/export-users', { token: s.admin })).data;
+  assert.ok(users.length > 0);
+  assert.ok(users.every((u) => !('password' in u)));
+});
+
+test('the real admin keeps full access', async () => {
+  const r = await s.call('POST', '/api/rooms', {
+    token: s.admin, body: { room_no: 'Z9', floor_no: 1, block: 'Z', capacity: 10, room_type: 'classroom' },
   });
-  assert.equal(changed.status, 200, JSON.stringify(changed.data));
-  await refresh(KEY);
-  assert.ok(await s.login('student', '22A91A0501', 'pass123'));
+  assert.ok([200, 201].includes(r.status), JSON.stringify(r.data));
 });

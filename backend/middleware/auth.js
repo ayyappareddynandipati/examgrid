@@ -11,11 +11,21 @@ export const authenticate = (req, res, next) => {
 
   try {
     req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
   } catch {
-    res.status(401).json({ success: false, msg: 'Session expired, please log in again' });
+    return res.status(401).json({ success: false, msg: 'Session expired, please log in again' });
   }
+
+  if (req.user.readOnly && !isReadRequest(req)) {
+    const msg = 'This is a read-only demo. Changes are turned off.';
+    return res.status(403).json({ success: false, readOnly: true, msg, message: msg });
+  }
+  next();
 };
+
+// What a read-only login may call: every GET, plus POSTs that only read.
+const READ_ONLY_POSTS = new Set(['/api/send-mails/counts']);
+const isReadRequest = (req) =>
+  ['GET', 'HEAD', 'OPTIONS'].includes(req.method) || READ_ONLY_POSTS.has(req.originalUrl.split('?')[0]);
 
 // Allows only the given roles. Use after authenticate.
 export const authorize = (...roles) => (req, res, next) => {

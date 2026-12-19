@@ -61,7 +61,7 @@ function App() {
         <Routes>
           <Route
             path="/"
-            element={user ? <Navigate to={`/dashboard/${user.role}`} replace /> : <Landing />}
+            element={user ? <Navigate to={`/dashboard/${user.role}`} replace /> : <Landing onLogin={handleLogin} />}
           />
           <Route path="/login" element={<Login onLogin={handleLogin} />} />
           <Route path="/change-password" element={<ChangePassword />} />

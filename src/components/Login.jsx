@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import './Login.css';
 import AppLogo from './AppLogo';
-import { APP_NAME, ORG_SUBTITLE } from '../config';
+import { APP_NAME, ORG_SUBTITLE, DEMO_MODE } from '../config';
+import DemoLogin from './DemoLogin';
 import { GraduationCap, UserCheck, Shield, Eye, EyeOff } from 'lucide-react';
 import { useToast } from '../pages/ToastProvider';
 import { PropagateLoader } from 'react-spinners';
@@ -39,6 +40,7 @@ function Login({ onLogin }) {
           userId,
           name: response.data.user.name,
           token: response.data.token || null,
+          readOnly: !!response.data.user.readOnly,
         };
 
         sessionStorage.setItem('authSession', JSON.stringify(userData));
@@ -159,6 +161,13 @@ function Login({ onLogin }) {
             ))}
           </div>
         </div>
+
+        {DEMO_MODE && (
+          <div className="mt-6 mb-4 border-t border-gray-900/8 pt-5 text-left">
+            <p className="text-sm font-semibold text-[#111827] mb-3">Or try the live demo</p>
+            <DemoLogin onLogin={onLogin} />
+          </div>
+        )}
 
         <div className="flex justify-center gap-6">
           <p onClick={() => !loading && navigate('/')} className="change-password-link">

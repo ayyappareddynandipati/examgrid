@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useRef,
 } from "react";
+import { READ_ONLY_EVENT } from "../utils/apiAuth";
 import {
   CheckCircle,
   XCircle,
@@ -57,11 +58,26 @@ const shadowColors = {
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
 
+  // Set when the server refuses a change from the read-only demo admin, so the
+  // page's own "Failed to ..." error right after it is not shown as well.
+  const readOnlyAt = useRef(0);
+
   const showToast = useCallback((text, type = "info", duration = 5000) => {
+    if (type === "error" && Date.now() - readOnlyAt.current < 2000) return null;
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, text, type, visible: true, duration }]);
     return id;
   }, []);
+
+  useEffect(() => {
+    const onReadOnly = () => {
+      if (Date.now() - readOnlyAt.current < 2000) return;
+      showToast("Read-only demo: changes are turned off. Explore as much as you like.", "info");
+      readOnlyAt.current = Date.now();
+    };
+    window.addEventListener(READ_ONLY_EVENT, onReadOnly);
+    return () => window.removeEventListener(READ_ONLY_EVENT, onReadOnly);
+  }, [showToast]);
 
   const removeToast = (id) => {
     setToasts((prev) =>

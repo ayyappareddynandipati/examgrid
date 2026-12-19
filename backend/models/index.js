@@ -4,7 +4,11 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   password: { type: String, required: true },
  
-  role: { type: String, required: true, enum: ['student', 'invigilator', 'admin'] }
+  role: { type: String, required: true, enum: ['student', 'invigilator', 'admin'] },
+  // Public demo logins: the password can't be changed (the nightly refresh resets it).
+  demo: { type: Boolean, default: false },
+  // Read-only login (the demo admin): may view everything but change nothing.
+  readOnly: { type: Boolean, default: false }
 });
 
 const Student = mongoose.model('Studentschema', userSchema);   // ✔ Variable name is Student

@@ -4,7 +4,8 @@
 // refreshDemoData() rebuilds only the demo exams (the subject codes below) and
 // everything attached to them: seats, invigilator duties, attendance, help
 // requests and room swaps. Other exams, rooms in use and the admin account are
-// left alone. Demo logins are reset to the password "pass123".
+// left alone. Demo logins are reset to the password "pass123"; the demo admin
+// ("demo-admin") is read-only.
 import bcrypt from 'bcryptjs';
 import Room from '../models/Room.js';
 import ExamSchedule from '../models/ExamSchedule.js';
@@ -14,7 +15,7 @@ import FacultyAllocation from '../models/FacultyAllocation.js';
 import Attendance from '../models/Attendance.js';
 import ExamAlert from '../models/ExamAlert.js';
 import RoomSwap from '../models/RoomSwap.js';
-import { Student as StudentLogin, Invigilator as InvigilatorLogin } from '../models/index.js';
+import { Student as StudentLogin, Invigilator as InvigilatorLogin, Admin as AdminLogin } from '../models/index.js';
 import { planMixedSeating, seatLabel } from './mixedSeating.js';
 
 export const DEMO_PASSWORD = 'pass123';
@@ -60,7 +61,10 @@ const SESSIONS = [
 ];
 
 // Logins listed in the README. Students log in with the upper-case register number.
+// The demo admin can view everything but change nothing (readOnly).
+export const DEMO_ADMIN_ID = 'demo-admin';
 const LOGINS = {
+  admin: [[DEMO_ADMIN_ID, 'Demo Admin']],
   student: [['22A91A0501', 'Aarav Sharma'], ['22A91A0510', 'Arjun Das']],
   invigilator: ['FAC001', 'FAC002', 'FAC003', 'LAB001'].map((id) => [id, FACULTY[id].facultyName]),
 };
@@ -196,9 +200,17 @@ export async function refreshDemoData(today) {
 
   // 4. Demo logins, password reset each time.
   const hashed = await bcrypt.hash(DEMO_PASSWORD, 10);
-  for (const [Model, role, list] of [[StudentLogin, 'student', LOGINS.student], [InvigilatorLogin, 'invigilator', LOGINS.invigilator]]) {
+  for (const [Model, role, list] of [
+    [StudentLogin, 'student', LOGINS.student],
+    [InvigilatorLogin, 'invigilator', LOGINS.invigilator],
+    [AdminLogin, 'admin', LOGINS.admin],
+  ]) {
     await Model.bulkWrite(list.map(([userId, name]) => ({
-      updateOne: { filter: { userId }, update: { $set: { userId, name, role, password: hashed } }, upsert: true },
+      updateOne: {
+        filter: { userId },
+        update: { $set: { userId, name, role, password: hashed, demo: true, readOnly: role === 'admin' } },
+        upsert: true,
+      },
     })));
   }
 

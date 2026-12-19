@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Routes, Route } from 'react-router-dom';
-import { Menu } from 'lucide-react';
+import { Menu, Eye } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import AppLogo from '../components/AppLogo';
 import { APP_NAME } from '../config';
@@ -16,6 +16,9 @@ import ExamDay from './ExamDay';
 const AdminDashboard = ({ logout }) => {
   // On phones and tablets the sidebar is a slide-in menu; on large screens it is always shown.
   const [menuOpen, setMenuOpen] = useState(false);
+  const readOnly = (() => {
+    try { return !!JSON.parse(sessionStorage.getItem('authSession') || 'null')?.readOnly; } catch { return false; }
+  })();
 
   return (
     <div className="flex min-h-screen bg-[#f5f7fa]">
@@ -32,6 +35,12 @@ const AdminDashboard = ({ logout }) => {
           <AppLogo size={28} />
           <span className="font-semibold">{APP_NAME}</span>
         </div>
+        {readOnly && (
+          <div className="flex items-start gap-2 bg-amber-50 border-b border-amber-200 px-4 sm:px-8 py-2.5 text-sm text-amber-900">
+            <Eye className="h-4 w-4 mt-0.5 shrink-0" />
+            <span><strong>Demo mode, view only.</strong> Look around freely: buttons that would change data are turned off.</span>
+          </div>
+        )}
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/manage-rooms" element={<ManageRooms />} />

@@ -4,7 +4,8 @@ import {
   ShieldCheck, ClipboardCheck, GraduationCap, Shuffle, RefreshCw, Lock, Settings2, AlertTriangle,
 } from 'lucide-react';
 import AppLogo from '../components/AppLogo';
-import { APP_NAME, ORG_NAME, ORG_SUBTITLE } from '../config';
+import DemoLogin from '../components/DemoLogin';
+import { APP_NAME, ORG_NAME, ORG_SUBTITLE, DEMO_MODE } from '../config';
 
 const steps = [
   { icon: FileSpreadsheet, title: 'Upload Excel', text: 'Rooms, exam schedules, students and faculty in bulk, with templates included.' },
@@ -54,7 +55,7 @@ const SectionTitle = ({ eyebrow, title }) => (
   </>
 );
 
-const Landing = () => (
+const Landing = ({ onLogin }) => (
   <div className="min-h-screen bg-[#f5f7fa] text-[#111827]">
     {/* Top bar */}
     <header className="bg-white border-b border-gray-900/8">
@@ -93,6 +94,12 @@ const Landing = () => (
               How it works <ChevronDown className="h-4 w-4" />
             </a>
           </div>
+          {DEMO_MODE && (
+            <div className="mt-8 max-w-lg rounded-xl border border-white/10 bg-white/[0.03] p-4">
+              <p className="text-sm font-semibold mb-3">Try the live demo · no sign-up</p>
+              <DemoLogin variant="dark" onLogin={onLogin} />
+            </div>
+          )}
         </div>
 
         {/* Example live board */}

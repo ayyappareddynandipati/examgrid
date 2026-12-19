@@ -13,7 +13,8 @@ const generateToken = (user, role) => {
     {
       userId: user.userId,
       name: user.name,
-      role
+      role,
+      ...(user.readOnly ? { readOnly: true } : {})
     },
     process.env.JWT_SECRET,
     { expiresIn: '8h' }
@@ -52,7 +53,8 @@ export const login = async (req, res) => {
       user: {
         name: user.name,
         userId: user.userId,
-        role
+        role,
+        readOnly: !!user.readOnly
       }
     });
 
@@ -130,6 +132,13 @@ export const changePassword = async (req, res) => {
       return res.status(401).json({
         success: false,
         msg: 'Current password is incorrect'
+      });
+    }
+
+    if (user.demo) {
+      return res.status(403).json({
+        success: false,
+        msg: 'Demo account passwords cannot be changed'
       });
     }
 
@@ -228,12 +237,12 @@ export const exportUsers = async (req, res) => {
       if (!Model) {
         return res.status(400).json({ msg: 'Invalid role specified' });
       }
-      users = await Model.find().lean(); 
+      users = await Model.find({}, '-password').lean();
     } else {
       const [students, invigilators, admins] = await Promise.all([
-       Student.find().lean(),
-        Invigilator.find().lean(),
-        Admin.find().lean()
+        Student.find({}, '-password').lean(),
+        Invigilator.find({}, '-password').lean(),
+        Admin.find({}, '-password').lean()
       ]);
 
       const withRole = (data, role) => data.map(user => ({ ...user, role }));
