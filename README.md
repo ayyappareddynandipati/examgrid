@@ -51,7 +51,7 @@ This folder holds the whole project:
 
 ### Student (`/dashboard/student`)
 - Today's exam with room, seat and invigilator, plus upcoming and past exams.
-- A campus directions chatbot that answers from `src/components/Data/roomData.json` (no AI; it matches building names).
+- A "Find your exam hall" guide: opens with the student's own room, block and floor plus walking directions, and finds any building (tap or type) or room number. Directions come from `src/components/Data/roomData.json` (no AI).
 
 ### Invigilator (`/dashboard/invigilator`)
 - The assigned room and its student list.
@@ -93,7 +93,7 @@ Swaps are not emailed. If students may not check the site, announce the change a
 ```
 Admin:        add rooms → add exam schedule → upload students → allocate seats
               → allocate faculty
-Student:      log in → see room and seat → ask the chatbot for directions
+Student:      log in → see room and seat → tap "Find my hall" for directions
 Invigilator:  log in → see room → mark attendance / report malpractice
 Admin:        exam day → live board, help requests, room swaps
 ```

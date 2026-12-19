@@ -498,20 +498,20 @@ const StudentDashboard = ({ logout }) => {
               <div className="flex items-center gap-2.5">
                 <MapPin className="h-4 w-4 text-[#a3a9b8]" strokeWidth={1.5} />
                 <div>
-                  <h2 className="text-sm font-medium">Campus block guide</h2>
-                  <p className="text-xs text-[#a3a9b8]">Directions to examination halls</p>
+                  <h2 className="text-sm font-medium">Find your exam hall</h2>
+                  <p className="text-xs text-[#a3a9b8]">Walking directions on campus</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowChatBot(false)}
                 className="p-1 text-[#a3a9b8] hover:text-white rounded-md transition-colors"
-                aria-label="Close block guide"
+                aria-label="Close exam hall finder"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
-            <div className="h-80">
-              <ChatBot />
+            <div className="h-[26rem] max-h-[70vh]">
+              <ChatBot myExam={todayExam || upcomingExams[0] || null} isToday={!!todayExam} />
             </div>
           </div>
         ) : (
@@ -520,7 +520,7 @@ const StudentDashboard = ({ logout }) => {
             className="inline-flex items-center gap-2 h-10 px-4 bg-[#0f172a] text-white text-sm font-medium rounded-lg shadow-[0_8px_24px_rgba(0,0,0,0.12)] hover:bg-[#1e293b] transition-colors"
           >
             <MessageSquare className="h-4 w-4" strokeWidth={1.5} />
-            <span>Block guide</span>
+            <span>Find my hall</span>
           </button>
         )}
       </div>
