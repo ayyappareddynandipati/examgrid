@@ -211,25 +211,56 @@ export const swapRoom = async (req, res) => {
     const filter = { exam: { $in: examIds }, room: fromRoom._id };
     const changeFields = { room: toRoom._id, previousRoom: fromRoom._id, roomChangedAt: new Date(), roomChangeReason: reason };
 
-    // Seats keep their numbers; the new room is empty and large enough.
-    const seatResult = await SeatAllocation.updateMany(filter, { $set: changeFields });
-    const dutyResult = await FacultyAllocation.updateMany(filter, { $set: changeFields });
-    await Attendance.updateMany(filter, { $set: { room: toRoom._id } });
-    await ExamAlert.updateMany(
-      { examDate: session.day, examTime: session.time, room: fromRoom._id, status: { $ne: 'resolved' } },
-      { $set: { room: toRoom._id } },
-    );
+    // Perform all room-swap writes atomically inside a Mongoose transaction when supported.
+    const executeSwapWrites = async (dbSession) => {
+      const opts = dbSession ? { session: dbSession } : {};
+      const seatResult = await SeatAllocation.updateMany(filter, { $set: changeFields }, opts);
+      const dutyResult = await FacultyAllocation.updateMany(filter, { $set: changeFields }, opts);
+      await Attendance.updateMany(filter, { $set: { room: toRoom._id } }, opts);
+      await ExamAlert.updateMany(
+        { examDate: session.day, examTime: session.time, room: fromRoom._id, status: { $ne: 'resolved' } },
+        { $set: { room: toRoom._id } },
+        opts,
+      );
 
-    const swap = await RoomSwap.create({
-      fromRoom: fromRoom._id,
-      toRoom: toRoom._id,
-      examDate: session.day,
-      examTime: session.time,
-      reason,
-      studentsMoved: seatResult.modifiedCount,
-      invigilatorsMoved: dutyResult.modifiedCount,
-      swappedBy: req.user?.userId,
-    });
+      const [swap] = await RoomSwap.create(
+        [
+          {
+            fromRoom: fromRoom._id,
+            toRoom: toRoom._id,
+            examDate: session.day,
+            examTime: session.time,
+            reason,
+            studentsMoved: seatResult.modifiedCount,
+            invigilatorsMoved: dutyResult.modifiedCount,
+            swappedBy: req.user?.userId,
+          },
+        ],
+        opts,
+      );
+
+      return { seatResult, dutyResult, swap };
+    };
+
+    let swapOutcome;
+    const dbSession = await mongoose.startSession();
+    try {
+      await dbSession.withTransaction(async () => {
+        swapOutcome = await executeSwapWrites(dbSession);
+      });
+    } catch (txError) {
+      // Standalone MongoDB instances (e.g., local test runners without a replica set) do not support transactions.
+      const msg = txError?.message || '';
+      if (txError?.code === 20 || /transaction|replica set|sessions?.*not supported|retryable writes/i.test(msg)) {
+        swapOutcome = await executeSwapWrites(null);
+      } else {
+        throw txError;
+      }
+    } finally {
+      await dbSession.endSession();
+    }
+
+    const { seatResult, dutyResult, swap } = swapOutcome;
 
     res.json({
       message: `Moved ${seatResult.modifiedCount} students and ${dutyResult.modifiedCount} invigilator(s) from ${fromRoom.room_no} to ${toRoom.room_no}`,
