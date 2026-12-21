@@ -168,7 +168,7 @@ export const initAdmin = async (req, res) => {
     await Admin.create({ userId: 'admin', name: 'Admin', password: hashed, role: 'admin' });
 
     res.send('Admin created.');
-  } catch (err) {
+  } catch (_err) {
     res.status(500).send('Error creating admin');
   }
 };

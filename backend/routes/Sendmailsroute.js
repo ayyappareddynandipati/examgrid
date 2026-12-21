@@ -173,7 +173,7 @@ router.post('/counts', async (req, res) => {
         reason: m.malpractice?.description || 'Not specified',
       })),
     });
-  } catch (err) {
+  } catch (_err) {
     res.status(500).json({ message: 'Failed to fetch counts' });
   }
 });
@@ -212,7 +212,7 @@ router.post('/absentees', emailOff, async (req, res) => {
     );
 
     res.status(200).json({ message: 'Absentee emails sent successfully' });
-  } catch (err) {
+  } catch (_err) {
     res.status(500).json({ message: 'Failed to send absentee emails' });
   }
 });
@@ -256,7 +256,7 @@ router.post('/malpractice', emailOff, async (req, res) => {
     );
 
     res.status(200).json({ message: 'Malpractice emails sent successfully' });
-  } catch (err) {
+  } catch (_err) {
     res.status(500).json({ message: 'Failed to send malpractice emails' });
   }
 });
@@ -318,7 +318,7 @@ router.post('/', emailOff, async (req, res) => {
     ]);
 
     res.status(200).json({ message: 'All emails sent successfully' });
-  } catch (err) {
+  } catch (_err) {
     res.status(500).json({ message: 'Failed to send emails' });
   }
 });

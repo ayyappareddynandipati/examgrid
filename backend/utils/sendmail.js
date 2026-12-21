@@ -25,7 +25,7 @@ export const EMAIL_OFF_MESSAGE = 'Email sending is turned off';
  * @param {string} options.subject - Subject line
  * @param {string} options.html - HTML content
  */
-export const sendMail = async ({ to, subject, html }) => {
+export const sendMail = async ({ to: _to, subject: _subject, html: _html }) => {
   // const mailOptions = {
   //   from: `"Exam Cell" <${process.env.EMAIL_USER}>`,
   //   to,

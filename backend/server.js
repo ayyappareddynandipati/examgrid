@@ -82,7 +82,7 @@ mongoose.connect(process.env.MONGODB_URI)
     process.exit(1);
   });
 
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   console.error(err.stack);
   res.status(500).json({ 
     message: 'Something went wrong!', 
