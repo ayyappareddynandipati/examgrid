@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DemoBanner from '../components/DemoBanner';
+import usePageTitle from '../hooks/usePageTitle';
 import { parse, format } from 'date-fns';
 import { 
   Users, 
@@ -38,6 +39,7 @@ import { useToast } from './ToastProvider';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const InvigilatorDashboard = ({ logout: propLogout }) => {
+  usePageTitle('Invigilator Dashboard');
   const [invigilatorData, setInvigilatorData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);

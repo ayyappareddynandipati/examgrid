@@ -1,29 +1,17 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 
 import Login from './components/Login';
-import SplashPage from './pages/splash';
 import Landing from './pages/Landing';
 
 const ChangePassword = lazy(() => import('./components/ChangePassword'));
 const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const InvigilatorDashboard = lazy(() => import('./pages/InvigilatorDashboard'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 
 function App() {
-  // Show the splash only on the first visit in this browser tab, not on every refresh.
-  const [showSplash, setShowSplash] = useState(() => !sessionStorage.getItem('splashShown'));
-
-  useEffect(() => {
-    if (!showSplash) return;
-    sessionStorage.setItem('splashShown', '1');
-    const timer = setTimeout(() => {
-      setShowSplash(false);
-    }, 1800);
-
-    return () => clearTimeout(timer);
-  }, [showSplash]);
-
   const [user, setUser] = useState(() => {
     const saved = sessionStorage.getItem('authSession');
     return saved ? JSON.parse(saved) : null;
@@ -45,16 +33,12 @@ function App() {
     sessionStorage.setItem('authSession', JSON.stringify(userData));
   };
 
-  if (showSplash) {
-    return <SplashPage />;
-  }
-
   return (
     <Router>
       <Suspense
         fallback={
-          <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center text-sm text-[#4b5565]">
-            Loading view...
+          <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center" role="status" aria-label="Loading">
+            <Loader2 className="h-7 w-7 animate-spin text-[#1e3a8a]" />
           </div>
         }
       >
@@ -92,7 +76,7 @@ function App() {
           />
 
           {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
     </Router>

@@ -1,9 +1,8 @@
 # ExamGrid – Smart seat allocation & live exam-day control
 
-ExamGrid is a full-stack web app that runs university exams end to end: exam schedules, automatic seat allocation, invigilator duties, attendance in the exam hall, and a live control board for the exam cell on the day itself. Built around the exam-cell workflow at Aditya University; the organisation name is a setting (`VITE_ORG_NAME`, `ORG_NAME`), so the app is not tied to one college.
+ExamGrid is a full-stack web app that runs university exams end to end: exam schedules, automatic seat allocation, invigilator duties, attendance in the exam hall, and a live control board for the exam cell on the day itself. Built for university exam-cell workflows; the organisation name is a setting (`VITE_ORG_NAME`, `ORG_NAME`), so the app is not tied to any single college.
 
-**Live demo:** https://examgrid-brown.vercel.app  
-(The free backend sleeps when idle, so the first request can take about a minute.)
+**Live demo:** https://examgrid-brown.vercel.app
 
 **Try it** – the landing page has one-click demo buttons, and the demo data moves with the calendar, so there is always an exam today:
 
@@ -117,7 +116,7 @@ A staff member counts as a lab technician when `designation` contains "lab" or "
 | Frontend | React 19, Vite 6, Tailwind CSS 4, React Router 7, axios, SheetJS (Excel), framer-motion, lucide-react |
 | Backend | Node.js, Express, MongoDB with Mongoose 9, JWT (jsonwebtoken), bcryptjs |
 | Testing | node:test, mongodb-memory-server (85 tests) |
-| Hosting | Vercel (frontend), Render (API), MongoDB Atlas (database), all on free plans |
+| Hosting | Vercel (frontend & serverless API) or Render (API), MongoDB Atlas (database), on free plans |
 
 ## Getting started
 
@@ -161,7 +160,7 @@ npm run lint      # ESLint
 
 The frontend is set up for **Vercel**. `vercel.json` sends every path to `index.html` so client-side routes work on refresh. Set `VITE_API_URL` in the Vercel project's environment variables. Because Vite builds it into the bundle, redeploy after changing it.
 
-The backend can run on any Node host, such as Render (`render.yaml`). Set `CORS_ORIGINS` to the frontend address (e.g. `https://examgrid.vercel.app`), or the browser's CORS check will block requests.
+The backend can run on **Vercel** (`backend/vercel.json` + `backend/api/index.js`, Root Directory: `backend`) or any Node host such as Render (`render.yaml`). Set `CORS_ORIGINS` to the frontend address (e.g. `https://examgrid-brown.vercel.app`), or the browser's CORS check will block requests.
 
 **Daily demo refresh (optional).** Set `DEMO_REFRESH_KEY` to a long random value and have a scheduler (e.g. cron-job.org) send `POST /api/demo/refresh` once a day with the header `X-Demo-Key: <that value>`. It rebuilds only the demo exams (CS301, EC301, CS302, CS303, EC302) around today's date in `DEMO_TIMEZONE` (default `Asia/Kolkata`): a mixed-seating session this forenoon, one this afternoon and two on the following days, with seats and invigilators assigned. Attendance, help requests and room swaps on those exams are cleared, and the demo logins are reset to `pass123`. Other exams are not touched. Without the key the route answers 404.
 

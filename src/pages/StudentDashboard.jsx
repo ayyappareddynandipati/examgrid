@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DemoBanner from '../components/DemoBanner';
 import ChatBot from '../components/ChatBot';
+import usePageTitle from '../hooks/usePageTitle';
 import {
   Calendar,
   Clock,
@@ -44,6 +45,7 @@ const RoomChangedNotice = ({ allocation, compact = false }) => {
 };
 
 const StudentDashboard = ({ logout }) => {
+  usePageTitle('Student Dashboard');
   const [studentData, setStudentData] = useState(null);
   const [upcomingExams, setUpcomingExams] = useState([]);
   const [todayExam, setTodayExam] = useState(null);

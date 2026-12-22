@@ -64,6 +64,9 @@ const DemoLogin = ({ onLogin, variant = 'light' }) => {
         })}
       </div>
       <p className={`mt-3 text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-500'}`}>
+        Read-only preview with sample data — explore every dashboard without creating an account.
+      </p>
+      <p className={`mt-1.5 text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-500'}`}>
         {busy
           ? 'Signing in… the free server can take up to a minute to wake up.'
           : 'Demo data refreshes daily, so there is always an exam today.'}

@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import DemoBanner from '../components/DemoBanner';
 import Sidebar from '../components/Sidebar';
 import AppLogo from '../components/AppLogo';
+import usePageTitle from '../hooks/usePageTitle';
 import { APP_NAME } from '../config';
 import Home from './Home';
 import ManageRooms from './ManageRooms';
@@ -15,6 +16,7 @@ import SendNotifications from './SendMails';
 import ExamDay from './ExamDay';
 
 const AdminDashboard = ({ logout }) => {
+  usePageTitle('Admin Dashboard');
   // On phones and tablets the sidebar is a slide-in menu; on large screens it is always shown.
   const [menuOpen, setMenuOpen] = useState(false);
 
