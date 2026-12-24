@@ -9,6 +9,7 @@ import Room from '../models/Room.js';
 import ExamAlert, { ALERT_TYPES } from '../models/ExamAlert.js';
 import RoomSwap from '../models/RoomSwap.js';
 import { toUtcDay } from '../utils/dates.js';
+import { runInTransaction } from '../utils/transaction.js';
 
 const DAY_MS = 86400000;
 const DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
@@ -211,9 +212,8 @@ export const swapRoom = async (req, res) => {
     const filter = { exam: { $in: examIds }, room: fromRoom._id };
     const changeFields = { room: toRoom._id, previousRoom: fromRoom._id, roomChangedAt: new Date(), roomChangeReason: reason };
 
-    // Perform all room-swap writes atomically inside a Mongoose transaction when supported.
-    const executeSwapWrites = async (dbSession) => {
-      const opts = dbSession ? { session: dbSession } : {};
+    // All of the swap's writes are saved together, or none are.
+    const { seatResult, dutyResult, swap } = await runInTransaction(async (opts) => {
       const seatResult = await SeatAllocation.updateMany(filter, { $set: changeFields }, opts);
       const dutyResult = await FacultyAllocation.updateMany(filter, { $set: changeFields }, opts);
       await Attendance.updateMany(filter, { $set: { room: toRoom._id } }, opts);
@@ -240,27 +240,7 @@ export const swapRoom = async (req, res) => {
       );
 
       return { seatResult, dutyResult, swap };
-    };
-
-    let swapOutcome;
-    const dbSession = await mongoose.startSession();
-    try {
-      await dbSession.withTransaction(async () => {
-        swapOutcome = await executeSwapWrites(dbSession);
-      });
-    } catch (txError) {
-      // Standalone MongoDB instances (e.g., local test runners without a replica set) do not support transactions.
-      const msg = txError?.message || '';
-      if (txError?.code === 20 || /transaction|replica set|sessions?.*not supported|retryable writes/i.test(msg)) {
-        swapOutcome = await executeSwapWrites(null);
-      } else {
-        throw txError;
-      }
-    } finally {
-      await dbSession.endSession();
-    }
-
-    const { seatResult, dutyResult, swap } = swapOutcome;
+    });
 
     res.json({
       message: `Moved ${seatResult.modifiedCount} students and ${dutyResult.modifiedCount} invigilator(s) from ${fromRoom.room_no} to ${toRoom.room_no}`,

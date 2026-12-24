@@ -1,42 +1,19 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import { ShieldCheck, ClipboardCheck, GraduationCap, Loader2 } from 'lucide-react';
-import { DEMO_LOGINS, DEMO_PASSWORD } from '../config';
-import { useToast } from '../pages/ToastProvider';
+import { DEMO_LOGINS } from '../config';
+import useDemoLogin from '../hooks/useDemoLogin';
+import DemoLoading from './DemoLoading';
 
 const ICONS = { admin: ShieldCheck, invigilator: ClipboardCheck, student: GraduationCap };
 
 // One-click sign-in with the public demo accounts. "dark" is for the landing
 // page hero, "light" for the login card.
 const DemoLogin = ({ onLogin, variant = 'light' }) => {
-  const navigate = useNavigate();
-  const { showToast } = useToast();
-  const [busy, setBusy] = useState(null);
+  const { busy, start } = useDemoLogin(onLogin);
   const dark = variant === 'dark';
-
-  const start = async ({ role, userId }) => {
-    if (busy) return;
-    setBusy(role);
-    try {
-      const { data } = await axios.post(
-        `${import.meta.env.VITE_API_URL}/api/auth/login`,
-        { role, userId, password: DEMO_PASSWORD },
-        { timeout: 90000 },
-      );
-      const session = { role, userId, name: data.user.name, token: data.token, readOnly: !!data.user.readOnly };
-      sessionStorage.setItem('authSession', JSON.stringify(session));
-      onLogin?.(session);
-      navigate(`/dashboard/${role}`);
-    } catch {
-      showToast('Could not start the demo. The server may be waking up: try again in a minute.', 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
 
   return (
     <div>
+      {busy && <DemoLoading role={busy} />}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         {DEMO_LOGINS.map((d) => {
           const Icon = ICONS[d.role];
@@ -57,19 +34,17 @@ const DemoLogin = ({ onLogin, variant = 'light' }) => {
                 : <Icon className={`h-5 w-5 shrink-0 ${dark ? 'text-blue-300' : 'text-[#1e3a8a]'}`} strokeWidth={1.75} />}
               <span className="leading-tight">
                 <span className="block text-sm font-semibold">{d.label}</span>
-                <span className={`block text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-500'}`}>{d.note}</span>
+                <span className={`block text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-600'}`}>{d.note}</span>
               </span>
             </button>
           );
         })}
       </div>
-      <p className={`mt-3 text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-500'}`}>
+      <p className={`mt-3 text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-600'}`}>
         Read-only preview with sample data — explore every dashboard without creating an account.
       </p>
-      <p className={`mt-1.5 text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-500'}`}>
-        {busy
-          ? 'Signing in… the free server can take up to a minute to wake up.'
-          : 'Demo data refreshes daily, so there is always an exam today.'}
+      <p className={`mt-1.5 text-xs ${dark ? 'text-[#a3a9b8]' : 'text-gray-600'}`}>
+        Demo data refreshes daily, so there is always an exam today.
       </p>
     </div>
   );

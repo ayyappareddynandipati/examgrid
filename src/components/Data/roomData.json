@@ -1,9 +1,9 @@
 [
-  { "bhavan": "Bill Gates Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m, then take the right turn and go straight for 20–50 m. Bill Gates Bhavan is on your left." },
-  { "bhavan": "Vishveshwaraya Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m, then turn right and go straight for 20–50 m, passing Bill Gates Bhavan on your left. Keep going straight through the small curve in the road. Vishveshwaraya Bhavan is just ahead on the same path." },
-  { "bhavan": "CV Raman Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m, then turn right and go straight for 20–50 m, passing Bill Gates Bhavan on your left. Follow the small curve in the road past Vishveshwaraya Bhavan. CV Raman Bhavan is a little further along the same path." },
-  { "bhavan": "Cotton Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m to the Horse Statue. Cotton Bhavan is straight ahead, facing the statue." },
-  { "bhavan": "Ratan Tata Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m towards the Horse Statue. Ratan Tata Bhavan is right next to the statue." },
-  { "bhavan": "KL Rao Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m to the Horse Statue. KL Rao Bhavan is on the opposite side of the statue." },
-  { "bhavan": "Ramanujan Bhavan", "way": "From the main gate, walk straight to the Emblem. Turn left and walk about 70–100 m, then turn right and go straight for 20–50 m, passing Bill Gates Bhavan on your left. Follow the curved path past Vishveshwaraya Bhavan and CV Raman Bhavan. Just after CV Raman Bhavan there is a ground on the right; Ramanujan Bhavan is to the right of the ground." }
+  { "block": "Maple Block", "way": "From the main gate, walk straight to the fountain. Turn left and walk about 80 m, then take the first right. Maple Block is on your left." },
+  { "block": "Cedar Block", "way": "From the main gate, walk straight to the fountain. Turn left and walk about 80 m, then take the first right and pass Maple Block on your left. Cedar Block is just ahead on the same path." },
+  { "block": "Oak Block", "way": "From the main gate, walk straight to the fountain. Turn left and walk about 80 m, then take the first right and pass Maple Block and Cedar Block. Oak Block is a little further along the same path." },
+  { "block": "Banyan Block", "way": "From the main gate, walk straight to the fountain. Turn right and walk about 100 m to the clock tower. Banyan Block is straight ahead, facing the tower." },
+  { "block": "Neem Block", "way": "From the main gate, walk straight to the fountain. Turn right and walk about 100 m towards the clock tower. Neem Block is right next to the tower." },
+  { "block": "Teak Block", "way": "From the main gate, walk straight to the fountain. Turn right and walk about 100 m to the clock tower. Teak Block is on the opposite side of the tower." },
+  { "block": "Willow Block", "way": "From the main gate, walk straight to the fountain and keep going for about 150 m to the library. Willow Block is behind the library." }
 ]

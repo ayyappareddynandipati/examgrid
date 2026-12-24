@@ -21,7 +21,7 @@ test('health check is public', async () => {
   assert.equal((await call('GET', '/api/health')).status, 200);
 });
 
-test('admin can log in after init-admin', async () => {
+test('admin can log in', async () => {
   s.admin = await login('admin', 'admin', 'admin');
   assert.ok(s.admin, 'no token returned');
 });
@@ -48,11 +48,16 @@ test('a forged token is rejected', async () => {
 
 test('admin adds users', async () => {
   for (const body of [
-    { role: 'invigilator', userId: 'FAC001', name: 'Dr. One', password: 'p1' },
-    { role: 'invigilator', userId: 'FAC002', name: 'Dr. Two', password: 'p2' },
-    { role: 'student', userId: '22A91A0501', name: 'Aarav', password: 's1' },
+    { role: 'invigilator', userId: 'FAC001', name: 'Dr. One' },
+    { role: 'invigilator', userId: 'FAC002', name: 'Dr. Two' },
+    { role: 'student', userId: 'CS24001', name: 'Aarav' },
   ]) {
-    assert.ok((await call('POST', '/api/auth/add', { token: s.admin, body })).status < 300, body.userId);
+    const added = await call('POST', '/api/auth/add', { token: s.admin, body: { ...body, password: 'first-pass' } });
+    assert.ok(added.status < 300, body.userId);
+    const changed = await call('POST', '/api/auth/change-password', {
+      body: { role: body.role, userId: body.userId, currentPassword: 'first-pass', newPassword: 'own-password' },
+    });
+    assert.equal(changed.status, 200, body.userId);
   }
 });
 
@@ -111,8 +116,8 @@ test('admin uploads students', async () => {
   const r = await call('POST', '/api/students/bulk', {
     token: s.admin,
     body: [
-      { name: 'Aarav', regNo: '22A91A0501', department: 'CS', semester: '5', examDate: DATE, subject: 'OS', subjectCode: 'CS301' },
-      { name: 'Priya', regNo: '22A91A0502', department: 'CS', semester: '5', examDate: DATE, subject: 'OS', subjectCode: 'CS301' },
+      { name: 'Aarav', regNo: 'CS24001', department: 'CS', semester: '5', examDate: DATE, subject: 'OS', subjectCode: 'CS301' },
+      { name: 'Priya', regNo: 'CS24002', department: 'CS', semester: '5', examDate: DATE, subject: 'OS', subjectCode: 'CS301' },
     ],
   });
   assert.ok(r.status < 300, JSON.stringify(r.data).slice(0, 300));
@@ -148,17 +153,27 @@ test('admin sees all students', async () => {
 // ---------- student ----------
 
 test('student sees only their own record and seat', async () => {
-  s.student = await login('student', '22A91A0501', 's1');
+  s.student = await login('student', 'CS24001', 'own-password');
   assert.ok(s.student);
   const mine = (await call('GET', '/api/students', { token: s.student })).data;
-  assert.deepEqual(mine.map((x) => x.regNo), ['22a91a0501']);
+  assert.deepEqual(mine.map((x) => x.regNo), ['cs24001']);
   const seats = (await call('GET', '/api/allocations', { token: s.student })).data;
-  assert.deepEqual(seats.map((x) => x.student.regNo), ['22a91a0501']);
+  assert.deepEqual(seats.map((x) => x.student.regNo), ['cs24001']);
 });
 
-test('student can read exams and faculty duty lists', async () => {
+test('student can read the exam list', async () => {
   assert.equal((await call('GET', '/api/exam-schedules', { token: s.student })).status, 200);
-  assert.equal((await call('GET', '/api/faculty-allocations', { token: s.student })).status, 200);
+});
+
+test('register numbers of any format are accepted', async () => {
+  const regNos = ['2024/CSE-07', '1RV24CS001', '240101', 'BT-24.EC.9'];
+  const r = await call('POST', '/api/students/bulk', {
+    token: s.admin,
+    body: regNos.map((regNo) => ({ name: 'Any', regNo, department: 'EE', semester: '1' })),
+  });
+  assert.equal(r.data.summary.validRecords, regNos.length, JSON.stringify(r.data));
+  const stored = (await call('GET', '/api/students', { token: s.admin })).data.map((x) => x.regNo);
+  for (const regNo of regNos) assert.ok(stored.includes(regNo.toLowerCase()), regNo);
 });
 
 test('student is blocked from admin actions', async () => {
@@ -180,7 +195,7 @@ test('student is blocked from admin actions', async () => {
 // ---------- invigilator ----------
 
 test('invigilator can read only their own duties', async () => {
-  const fac = await login('invigilator', 'FAC001', 'p1');
+  const fac = await login('invigilator', 'FAC001', 'own-password');
   assert.ok(fac);
   assert.ok(![401, 403].includes((await call('GET', '/api/attendance/invigilator/FAC001', { token: fac })).status));
   assert.equal((await call('GET', '/api/attendance/invigilator/FAC002', { token: fac })).status, 403);
@@ -198,7 +213,7 @@ test('admin can read any duties and mail counts', async () => {
 
 test('change-password checks the current password', async () => {
   const r = await call('POST', '/api/auth/change-password', {
-    body: { role: 'student', userId: '22A91A0501', currentPassword: 'bad', newPassword: 'n' },
+    body: { role: 'student', userId: 'CS24001', currentPassword: 'bad', newPassword: 'n' },
   });
   assert.equal(r.status, 401);
 });

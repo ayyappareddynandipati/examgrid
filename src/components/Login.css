@@ -12,7 +12,7 @@
 }
 
 .auth-page-container {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--surface-page);
   min-height: 100vh;
   display: flex;
@@ -179,6 +179,15 @@
 
 .login-button:active {
   transform: scale(0.98);
+}
+
+.input-tag[aria-invalid='true'] {
+  border-color: #b91c1c;
+}
+
+/* Field errors: closer to their input than the space between inputs. */
+.login-container [id$='-error'] {
+  margin: -8px 0 12px;
 }
 
 .password-input-container {

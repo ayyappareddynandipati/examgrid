@@ -3,20 +3,19 @@ import {
   login,
   addUser,
   changePassword,
-  initAdmin,
   logout,
   addMultipleUsers,
   exportUsers
 } from '../controllers/authController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
+import { loginLimit } from '../middleware/loginLimit.js';
 
 const router = express.Router();
 const admin = [authenticate, authorize('admin')];
 
 // Public routes
-router.post('/login', login);
-router.get('/init-admin', initAdmin); // only creates admin/admin when no admin exists
-router.post('/change-password', changePassword); // requires the current password
+router.post('/login', loginLimit, login);
+router.post('/change-password', loginLimit, changePassword); // requires the current password
 router.post('/logout', logout);
 
 // Admin only

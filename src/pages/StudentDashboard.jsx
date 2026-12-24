@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import DemoBanner from '../components/DemoBanner';
-import ChatBot from '../components/ChatBot';
+import HallFinder from '../components/HallFinder';
 import usePageTitle from '../hooks/usePageTitle';
 import {
   Calendar,
@@ -15,12 +15,14 @@ import {
   XCircle,
   RefreshCw,
   Info,
-  MessageSquare,
   LogOut,
+  Download,
   X,
 } from 'lucide-react';
 import axios from 'axios';
 import { useToast } from './ToastProvider';
+import { downloadHallTicket } from '../utils/hallTicketPdf';
+import { todayISO } from '../utils/examDay';
 
 // Shown when the exam cell moved the student's exam to another room on the day.
 const RoomChangedNotice = ({ allocation, compact = false }) => {
@@ -44,14 +46,15 @@ const RoomChangedNotice = ({ allocation, compact = false }) => {
   );
 };
 
-const StudentDashboard = ({ logout }) => {
+const StudentDashboard = ({ logout, onLogin }) => {
   usePageTitle('Student Dashboard');
   const [studentData, setStudentData] = useState(null);
   const [upcomingExams, setUpcomingExams] = useState([]);
-  const [todayExam, setTodayExam] = useState(null);
+  const [todayExams, setTodayExams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showChatBot, setShowChatBot] = useState(false);
+  const [showHallFinder, setShowHallFinder] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   const { showToast } = useToast();
 
@@ -65,6 +68,7 @@ const StudentDashboard = ({ logout }) => {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
+      timeZone: 'UTC', // exam dates are stored as 00:00 UTC of the exam day
     });
   };
 
@@ -78,85 +82,37 @@ const StudentDashboard = ({ logout }) => {
       setLoading(true);
       setError(null);
 
-      const [studentsRes, allocationsRes, examsRes, facultyAllocationsRes] = await Promise.all([
-        axios.get(`${import.meta.env.VITE_API_URL}/api/students`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/allocations`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`),
-      ]);
-
-      // The backend stores regNo in lowercase; compare case-insensitively.
-      const sameRegNo = (regNo) =>
-        String(regNo || '').trim().toLowerCase() === String(studentRegNo || '').trim().toLowerCase();
-
-      const student = studentsRes.data.find((s) => sameRegNo(s.regNo));
-      if (!student) {
-        throw new Error('Student not found');
-      }
-
+      const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/my-exams`);
+      const { student, seats, registrations } = data;
       setStudentData(student);
 
-      const studentAllocations = allocationsRes.data
-        .filter((allocation) => allocation && allocation.student && sameRegNo(allocation.student.regNo))
-        .map((allocation) => {
-          const exam = examsRes.data.find((e) => e._id === allocation.exam._id);
-          return {
-            ...allocation,
-            exam: exam || allocation.exam,
-          };
-        });
+      const todayStr = todayISO();
 
-      const today = new Date();
-      const todayStr = formatDateForComparison(today);
+      // Exams the student is registered for that have no seat yet are listed too.
+      const seatedExamIds = new Set(seats.map((allocation) => allocation.exam._id));
+      const waitingForSeat = registrations
+        .filter((registration) => !seatedExamIds.has(registration.exam._id))
+        .map((registration) => ({ _id: registration._id, exam: registration.exam, room: null }));
 
-      const todayExamAllocation = studentAllocations.find((allocation) => {
-        const examDate = formatDateForComparison(allocation.exam.date);
-        return examDate === todayStr;
-      });
+      const isToday = (item) => formatDateForComparison(item.exam.date) === todayStr;
+      const isLater = (item) => formatDateForComparison(item.exam.date) > todayStr;
+      // Forenoon before afternoon: 'FN' sorts after 'AN' alphabetically.
+      const bySession = (a, b) =>
+        new Date(a.exam.date) - new Date(b.exam.date) || b.exam.time.localeCompare(a.exam.time);
 
-      if (todayExamAllocation) {
-        const invigilator = facultyAllocationsRes.data.find(
-          (fa) =>
-            fa.exam &&
-            fa.room &&
-            fa.exam._id === todayExamAllocation.exam._id &&
-            fa.room._id === todayExamAllocation.room._id
-        );
-
-        setTodayExam({
-          ...todayExamAllocation,
-          invigilator: invigilator || null,
-        });
-      }
-
-      const upcoming = studentAllocations
-        .filter((allocation) => new Date(allocation.exam.date) > today)
-        .sort((a, b) => new Date(a.exam.date) - new Date(b.exam.date))
-        .slice(0, 5);
-
-      const upcomingWithInvigilators = upcoming.map((allocation) => {
-        const invigilator = facultyAllocationsRes.data.find(
-          (fa) =>
-            fa.exam &&
-            fa.room &&
-            fa.exam._id === allocation.exam._id &&
-            fa.room._id === allocation.room._id
-        );
-        return {
-          ...allocation,
-          invigilator: invigilator || null,
-        };
-      });
-
-      setUpcomingExams(upcomingWithInvigilators);
+      setTodayExams(seats.filter(isToday).sort(bySession));
+      setUpcomingExams([
+        ...seats.filter(isLater),
+        ...waitingForSeat.filter((item) => isToday(item) || isLater(item)),
+      ].sort(bySession));
     } catch (err) {
       console.error('Error fetching student data:', err);
-      setError(err.message || 'Error fetching student data');
+      setError(err.response?.data?.message || err.message || 'Error fetching student data');
       showToast('Failed to load student data. Please try again.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [studentRegNo, showToast]);
+  }, [showToast]);
 
   useEffect(() => {
     if (studentRegNo) {
@@ -167,15 +123,26 @@ const StudentDashboard = ({ logout }) => {
     }
   }, [studentRegNo, fetchStudentData, showToast]);
 
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/hall-ticket`);
+      if (data.exams.length === 0) {
+        showToast('You have no coming exams, so there is no hall ticket to download.', 'warning');
+        return;
+      }
+      await downloadHallTicket(data);
+    } catch (err) {
+      console.error('Error downloading hall ticket:', err);
+      showToast(err.response?.data?.message || 'Could not create the hall ticket. Please try again.', 'error');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const getTimeUntilExam = (examDate, examTime) => {
     const now = new Date();
-    const exam = new Date(examDate);
-
-    if (examTime === 'FN') {
-      exam.setHours(9, 0, 0, 0);
-    } else {
-      exam.setHours(14, 0, 0, 0);
-    }
+    const exam = new Date(`${formatDateForComparison(examDate)}T${examTime === 'FN' ? '09' : '14'}:00:00`);
 
     const timeDiff = exam - now;
     if (timeDiff <= 0) return 'In progress or completed';
@@ -192,13 +159,13 @@ const StudentDashboard = ({ logout }) => {
   const getExamStatus = (examDate) => {
     const today = new Date();
     const exam = new Date(examDate);
-    const todayStr = formatDateForComparison(today);
+    const todayStr = todayISO();
     const examStr = formatDateForComparison(examDate);
 
     if (examStr === todayStr) {
       return { label: 'Today', dot: 'bg-amber-500', pill: 'text-amber-800 bg-amber-50 border-amber-200/80' };
     }
-    if (exam > today) {
+    if (examStr > todayStr) {
       const daysDiff = Math.ceil((exam - today) / (1000 * 60 * 60 * 24));
       if (daysDiff <= 3) {
         return { label: 'Soon', dot: 'bg-amber-500', pill: 'text-amber-800 bg-amber-50 border-amber-200/80' };
@@ -208,13 +175,19 @@ const StudentDashboard = ({ logout }) => {
     return { label: 'Completed', dot: 'bg-emerald-600', pill: 'text-emerald-800 bg-emerald-50 border-emerald-200/80' };
   };
 
+  // The hall finder opens with the next exam that already has a room.
+  const nextSeat = todayExams[0] || upcomingExams.find((exam) => exam.room) || null;
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center p-6">
-        <div className="bg-white p-8 rounded-xl border border-gray-900/8 text-center max-w-sm w-full">
-          <RefreshCw className="h-6 w-6 animate-spin text-[#1e3a8a] mx-auto mb-3" strokeWidth={1.5} />
-          <p className="text-sm font-medium text-[#111827]">Loading examination schedule</p>
-          <p className="text-xs text-[#6b7487] mt-1">Fetching room and seat assignments</p>
+      <div className="min-h-screen bg-[#f5f7fa] flex flex-col p-4 sm:p-6 lg:p-8">
+        <DemoBanner onLogin={onLogin} />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="bg-white p-8 rounded-xl border border-gray-900/8 text-center max-w-sm w-full">
+            <RefreshCw className="h-6 w-6 animate-spin text-[#1e3a8a] mx-auto mb-3" strokeWidth={1.5} />
+            <p className="text-sm font-medium text-[#111827]">Loading examination schedule</p>
+            <p className="text-xs text-[#5b6476] mt-1">Fetching room and seat assignments</p>
+          </div>
         </div>
       </div>
     );
@@ -222,26 +195,29 @@ const StudentDashboard = ({ logout }) => {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center p-6">
-        <div className="bg-white p-8 rounded-xl border border-gray-900/8 text-center max-w-md w-full">
-          <XCircle className="h-8 w-8 text-red-600 mx-auto mb-3" strokeWidth={1.5} />
-          <h2 className="text-lg font-medium text-[#111827] mb-1">Unable to load schedule</h2>
-          <p className="text-sm text-[#4b5565] mb-6">{error}</p>
-          <div className="flex gap-3 justify-center">
-            <button
-              onClick={fetchStudentData}
-              className="inline-flex items-center gap-2 h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
-            >
-              <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
-              <span>Retry</span>
-            </button>
-            <button
-              onClick={logout}
-              className="inline-flex items-center gap-2 h-9 px-4 bg-[#eceff4] text-[#111827] text-sm font-medium rounded-lg border border-gray-900/8 hover:bg-gray-200/70 transition-colors"
-            >
-              <LogOut className="h-4 w-4" strokeWidth={1.5} />
-              <span>Sign out</span>
-            </button>
+      <div className="min-h-screen bg-[#f5f7fa] flex flex-col p-4 sm:p-6 lg:p-8">
+        <DemoBanner onLogin={onLogin} />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="bg-white p-8 rounded-xl border border-gray-900/8 text-center max-w-md w-full">
+            <XCircle className="h-8 w-8 text-red-600 mx-auto mb-3" strokeWidth={1.5} />
+            <h2 className="text-lg font-medium text-[#111827] mb-1">Unable to load schedule</h2>
+            <p className="text-sm text-[#4b5565] mb-6">{error}</p>
+            <div className="flex gap-3 justify-center">
+              <button
+                onClick={fetchStudentData}
+                className="inline-flex items-center gap-2 h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
+              >
+                <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
+                <span>Retry</span>
+              </button>
+              <button
+                onClick={logout}
+                className="inline-flex items-center gap-2 h-9 px-4 bg-[#eceff4] text-[#111827] text-sm font-medium rounded-lg border border-gray-900/8 hover:bg-gray-200/70 transition-colors"
+              >
+                <LogOut className="h-4 w-4" strokeWidth={1.5} />
+                <span>Sign out</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -250,36 +226,39 @@ const StudentDashboard = ({ logout }) => {
 
   if (!studentData) {
     return (
-      <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center p-6">
-        <div className="bg-white rounded-xl border border-gray-900/8 p-8 max-w-lg w-full">
-          <div className="flex items-start gap-3 mb-4">
-            <AlertCircle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" strokeWidth={1.5} />
-            <div>
-              <h2 className="text-lg font-medium text-[#111827]">No student record found</h2>
-              <p className="text-sm text-[#4b5565] mt-1">
-                Your exam schedule has not been published yet, or no seats have been allocated for your registration number.
-              </p>
+      <div className="min-h-screen bg-[#f5f7fa] flex flex-col p-4 sm:p-6 lg:p-8">
+        <DemoBanner onLogin={onLogin} />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="bg-white rounded-xl border border-gray-900/8 p-8 max-w-lg w-full">
+            <div className="flex items-start gap-3 mb-4">
+              <AlertCircle className="h-5 w-5 text-amber-600 mt-0.5 shrink-0" strokeWidth={1.5} />
+              <div>
+                <h2 className="text-lg font-medium text-[#111827]">No student record found</h2>
+                <p className="text-sm text-[#4b5565] mt-1">
+                  Your exam schedule has not been published yet, or no seats have been allocated for your registration number.
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-3 mt-6">
-            <button
-              onClick={fetchStudentData}
-              className="inline-flex items-center gap-2 h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
-            >
-              <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
-              <span>Retry</span>
-            </button>
-            <button
-              onClick={logout}
-              className="inline-flex items-center gap-2 h-9 px-4 bg-[#eceff4] text-[#111827] text-sm font-medium rounded-lg border border-gray-900/8 hover:bg-gray-200/70 transition-colors"
-            >
-              <LogOut className="h-4 w-4" strokeWidth={1.5} />
-              <span>Sign out</span>
-            </button>
-          </div>
-          <div className="mt-6 pt-5 border-t border-gray-900/8 flex items-center gap-2 text-xs text-[#6b7487]">
-            <Shield className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-            <span>Contact your department office or the examination cell for assistance.</span>
+            <div className="flex items-center gap-3 mt-6">
+              <button
+                onClick={fetchStudentData}
+                className="inline-flex items-center gap-2 h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
+              >
+                <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
+                <span>Retry</span>
+              </button>
+              <button
+                onClick={logout}
+                className="inline-flex items-center gap-2 h-9 px-4 bg-[#eceff4] text-[#111827] text-sm font-medium rounded-lg border border-gray-900/8 hover:bg-gray-200/70 transition-colors"
+              >
+                <LogOut className="h-4 w-4" strokeWidth={1.5} />
+                <span>Sign out</span>
+              </button>
+            </div>
+            <div className="mt-6 pt-5 border-t border-gray-900/8 flex items-center gap-2 text-xs text-[#5b6476]">
+              <Shield className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <span>Contact your department office or the examination cell for assistance.</span>
+            </div>
           </div>
         </div>
       </div>
@@ -287,8 +266,8 @@ const StudentDashboard = ({ logout }) => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa] p-6 lg:p-8">
-      <DemoBanner />
+    <div className="min-h-screen bg-[#f5f7fa] p-4 sm:p-6 lg:p-8">
+      <DemoBanner onLogin={onLogin} />
       <div className="max-w-[1200px] mx-auto space-y-6">
         <header className="bg-white rounded-xl border border-gray-900/8 p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -303,13 +282,29 @@ const StudentDashboard = ({ logout }) => {
                 <span>
                   {studentData.department} · Semester {studentData.semester}
                 </span>
-                <span className="text-[#6b7487]">
+                <span className="text-[#5b6476]">
                   {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleDownload}
+                disabled={downloading}
+                className="inline-flex items-center gap-2 h-9 px-3.5 bg-white text-[#111827] text-sm font-medium rounded-lg border border-gray-900/12 hover:bg-[#eceff4] disabled:opacity-50 transition-colors"
+              >
+                <Download className="h-4 w-4 text-[#4b5565]" strokeWidth={1.5} />
+                <span>{downloading ? 'Preparing...' : 'Download hall ticket'}</span>
+              </button>
+              <button
+                onClick={() => setShowHallFinder((open) => !open)}
+                aria-expanded={showHallFinder}
+                className="inline-flex items-center gap-2 h-9 px-3.5 bg-white text-[#111827] text-sm font-medium rounded-lg border border-gray-900/12 hover:bg-[#eceff4] transition-colors"
+              >
+                <MapPin className="h-4 w-4 text-[#4b5565]" strokeWidth={1.5} />
+                <span>Find my hall</span>
+              </button>
               <button
                 onClick={fetchStudentData}
                 disabled={loading}
@@ -329,15 +324,15 @@ const StudentDashboard = ({ logout }) => {
           </div>
         </header>
 
-        {todayExam ? (
-          <section className="bg-white rounded-xl border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden">
+        {todayExams.map((todayExam) => (
+          <section key={todayExam._id} className="bg-white rounded-xl border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden">
             <div className="px-6 py-4 border-b border-gray-900/8 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-2 h-2 rounded-full bg-[#1e3a8a]" />
                 <h2 className="text-base font-medium text-[#111827]">Today's hall ticket</h2>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-xs text-[#6b7487]">Assigned seat</span>
+                <span className="text-xs text-[#5b6476]">Assigned seat</span>
                 <span className="font-mono-tabular text-sm font-medium px-2.5 py-1 rounded-md bg-[#1e3a8a] text-white">
                   {todayExam.seatNumber}
                 </span>
@@ -352,19 +347,19 @@ const StudentDashboard = ({ logout }) => {
                 </div>
                 <dl className="space-y-2.5 text-sm">
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Subject</dt>
+                    <dt className="text-[#5b6476]">Subject</dt>
                     <dd className="font-medium text-[#111827] text-right">{todayExam.exam.subject}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Code</dt>
+                    <dt className="text-[#5b6476]">Code</dt>
                     <dd className="font-mono-tabular text-[#111827]">{todayExam.exam.subjectCode}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Date</dt>
+                    <dt className="text-[#5b6476]">Date</dt>
                     <dd className="text-[#111827]">{formatDate(todayExam.exam.date)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Session</dt>
+                    <dt className="text-[#5b6476]">Session</dt>
                     <dd className="text-[#111827]">
                       {todayExam.exam.time === 'FN' ? 'Forenoon (9:00 AM – 12:00 PM)' : 'Afternoon (2:00 PM – 5:00 PM)'}
                     </dd>
@@ -380,20 +375,20 @@ const StudentDashboard = ({ logout }) => {
                 <RoomChangedNotice allocation={todayExam} />
                 <dl className="space-y-2.5 text-sm">
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Room</dt>
+                    <dt className="text-[#5b6476]">Room</dt>
                     <dd className="font-mono-tabular font-medium text-[#111827]">{todayExam.room.room_no}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Block</dt>
+                    <dt className="text-[#5b6476]">Block</dt>
                     <dd className="text-[#111827] text-right">{todayExam.room.block}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-[#6b7487]">Floor</dt>
+                    <dt className="text-[#5b6476]">Floor</dt>
                     <dd className="font-mono-tabular text-[#111827]">{todayExam.room.floor_no}</dd>
                   </div>
                   {todayExam.invigilator && (
                     <div className="flex justify-between gap-4">
-                      <dt className="text-[#6b7487]">Invigilator</dt>
+                      <dt className="text-[#5b6476]">Invigilator</dt>
                       <dd className="text-[#111827] text-right">{todayExam.invigilator.facultyName}</dd>
                     </div>
                   )}
@@ -402,18 +397,20 @@ const StudentDashboard = ({ logout }) => {
             </div>
 
             <div className="px-6 py-4 bg-[#f5f7fa]/70 border-t border-gray-900/8 flex items-start gap-2.5 text-xs text-[#4b5565]">
-              <Info className="h-4 w-4 text-[#6b7487] mt-0.5 shrink-0" strokeWidth={1.5} />
+              <Info className="h-4 w-4 text-[#5b6476] mt-0.5 shrink-0" strokeWidth={1.5} />
               <span>
                 Report 30 minutes prior with your student ID and hall ticket. Mobile phones and smartwatches are not permitted in the hall.
               </span>
             </div>
           </section>
-        ) : (
+        ))}
+
+        {todayExams.length === 0 && (
           <section className="bg-white rounded-xl border border-gray-900/8 p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex items-center gap-3">
             <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" strokeWidth={1.5} />
             <div>
-              <h2 className="text-sm font-medium text-[#111827]">No exam scheduled today</h2>
-              <p className="text-xs text-[#6b7487]">Check upcoming sessions below for your next hall assignment</p>
+              <h2 className="text-sm font-medium text-[#111827]">No seat assigned for today</h2>
+              <p className="text-xs text-[#5b6476]">Check upcoming sessions below for your next hall assignment</p>
             </div>
           </section>
         )}
@@ -422,7 +419,7 @@ const StudentDashboard = ({ logout }) => {
           <div className="px-6 py-4 border-b border-gray-900/8 flex items-center justify-between">
             <h2 className="text-base font-medium text-[#111827]">Upcoming exams</h2>
             {upcomingExams.length > 0 && (
-              <span className="font-mono-tabular text-xs text-[#6b7487]">
+              <span className="font-mono-tabular text-xs text-[#5b6476]">
                 {upcomingExams.length} scheduled
               </span>
             )}
@@ -440,7 +437,7 @@ const StudentDashboard = ({ logout }) => {
                     <div className="space-y-2 flex-1">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <h3 className="text-base font-medium text-[#111827]">{exam.exam.subject}</h3>
-                        <span className="font-mono-tabular text-xs text-[#6b7487]">{exam.exam.subjectCode}</span>
+                        <span className="font-mono-tabular text-xs text-[#5b6476]">{exam.exam.subjectCode}</span>
                         <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs ${status.pill}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                           {status.label}
@@ -449,24 +446,30 @@ const StudentDashboard = ({ logout }) => {
 
                       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#4b5565]">
                         <span className="inline-flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                          <Calendar className="h-3.5 w-3.5 text-[#5b6476]" strokeWidth={1.5} />
                           {formatDate(exam.exam.date)}
                         </span>
                         <span className="inline-flex items-center gap-1.5">
-                          <Clock className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                          <Clock className="h-3.5 w-3.5 text-[#5b6476]" strokeWidth={1.5} />
                           {exam.exam.time === 'FN' ? 'Forenoon (9:00 AM)' : 'Afternoon (2:00 PM)'}
                         </span>
                         <span className="inline-flex items-center gap-1.5">
-                          <Building2 className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
-                          Room <span className="font-mono-tabular text-[#111827]">{exam.room.room_no}</span> ({exam.room.block})
+                          <Building2 className="h-3.5 w-3.5 text-[#5b6476]" strokeWidth={1.5} />
+                          {exam.room ? (
+                            <>Room <span className="font-mono-tabular text-[#111827]">{exam.room.room_no}</span> ({exam.room.block})</>
+                          ) : (
+                            'Room and seat not assigned yet'
+                          )}
                         </span>
                         <RoomChangedNotice allocation={exam} compact />
-                        <span className="inline-flex items-center gap-1.5">
-                          Seat <span className="font-mono-tabular font-medium text-[#111827]">{exam.seatNumber}</span>
-                        </span>
+                        {exam.seatNumber && (
+                          <span className="inline-flex items-center gap-1.5">
+                            Seat <span className="font-mono-tabular font-medium text-[#111827]">{exam.seatNumber}</span>
+                          </span>
+                        )}
                         {exam.invigilator && (
                           <span className="inline-flex items-center gap-1.5">
-                            <User className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                            <User className="h-3.5 w-3.5 text-[#5b6476]" strokeWidth={1.5} />
                             {exam.invigilator.facultyName}
                           </span>
                         )}
@@ -474,7 +477,7 @@ const StudentDashboard = ({ logout }) => {
                     </div>
 
                     <div className="lg:text-right shrink-0">
-                      <p className="text-xs text-[#6b7487]">Starts in</p>
+                      <p className="text-xs text-[#5b6476]">Starts in</p>
                       <p className="font-mono-tabular text-sm font-medium text-[#111827]">
                         {getTimeUntilExam(exam.exam.date, exam.exam.time)}
                       </p>
@@ -485,16 +488,16 @@ const StudentDashboard = ({ logout }) => {
             </div>
           ) : (
             <div className="text-center py-12 px-6">
-              <Calendar className="h-8 w-8 text-[#6b7487] mx-auto mb-3" strokeWidth={1.5} />
+              <Calendar className="h-8 w-8 text-[#5b6476] mx-auto mb-3" strokeWidth={1.5} />
               <h3 className="text-sm font-medium text-[#111827]">No upcoming exams</h3>
-              <p className="text-xs text-[#6b7487] mt-1">Future room and seat assignments will appear here once published</p>
+              <p className="text-xs text-[#5b6476] mt-1">Future room and seat assignments will appear here once published</p>
             </div>
           )}
         </section>
       </div>
 
       <div className="fixed bottom-6 right-6 z-50">
-        {showChatBot ? (
+        {showHallFinder && (
           <div className="bg-white rounded-xl shadow-[0_8px_24px_rgba(0,0,0,0.08)] w-80 md:w-96 border border-gray-900/12 overflow-hidden">
             <div className="bg-[#0f172a] text-white px-4 py-3 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -505,7 +508,7 @@ const StudentDashboard = ({ logout }) => {
                 </div>
               </div>
               <button
-                onClick={() => setShowChatBot(false)}
+                onClick={() => setShowHallFinder(false)}
                 className="p-1 text-[#a3a9b8] hover:text-white rounded-md transition-colors"
                 aria-label="Close exam hall finder"
               >
@@ -513,17 +516,9 @@ const StudentDashboard = ({ logout }) => {
               </button>
             </div>
             <div className="h-[26rem] max-h-[70vh]">
-              <ChatBot myExam={todayExam || upcomingExams[0] || null} isToday={!!todayExam} />
+              <HallFinder myExam={nextSeat} isToday={todayExams.length > 0} />
             </div>
           </div>
-        ) : (
-          <button
-            onClick={() => setShowChatBot(true)}
-            className="inline-flex items-center gap-2 h-10 px-4 bg-[#0f172a] text-white text-sm font-medium rounded-lg shadow-[0_8px_24px_rgba(0,0,0,0.12)] hover:bg-[#1e293b] transition-colors"
-          >
-            <MessageSquare className="h-4 w-4" strokeWidth={1.5} />
-            <span>Find my hall</span>
-          </button>
         )}
       </div>
     </div>

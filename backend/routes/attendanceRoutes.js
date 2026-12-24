@@ -6,6 +6,7 @@ import {
   getAttendanceReport,
   debugFacultyAllocations
 } from '../controllers/attendanceController.js';
+import { scanHallTicket } from '../controllers/hallTicketController.js';
 import { authorize, selfOrAdmin } from '../middleware/auth.js';
 
 // Mounted behind authenticate + authorize('invigilator', 'admin') in server.js.
@@ -13,6 +14,7 @@ import { authorize, selfOrAdmin } from '../middleware/auth.js';
 const router = express.Router();
 
 router.get('/invigilator/:facultyId', selfOrAdmin, getInvigilatorData);
+router.post('/scan', authorize('invigilator'), scanHallTicket);
 router.post('/mark-attendance', selfOrAdmin, markAttendance);
 router.post('/report-malpractice', selfOrAdmin, reportMalpractice);
 router.get('/report/:facultyId', selfOrAdmin, getAttendanceReport);

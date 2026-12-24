@@ -2,30 +2,15 @@
 // shared rooms, so that students writing the same paper don't sit side by side.
 import mongoose from 'mongoose';
 import SeatAllocation from '../models/SeatAllocation.js';
-import Student from '../models/Student.js';
 import Room from '../models/Room.js';
 import ExamSchedule from '../models/ExamSchedule.js';
 import { toUtcDay } from '../utils/dates.js';
+import { describeClashes, studentsFor } from '../utils/registrations.js';
+import { runInTransaction } from '../utils/transaction.js';
 import { planMixedSeating } from '../utils/mixedSeating.js';
 
 const DAY_MS = 86400000;
 const dayKey = (value) => toUtcDay(value)?.toISOString().split('T')[0] ?? null;
-
-// Same rules as single-exam seating: same department and semester, active,
-// matching subject code (or subject name) and the same exam day; one seat per regNo.
-export async function findEligibleStudents(exam) {
-  const query = { department: exam.department, semester: exam.semester, isActive: { $ne: false } };
-  if (exam.subjectCode) query.subjectCode = exam.subjectCode;
-  else if (exam.subject) query.subject = { $regex: exam.subject, $options: 'i' };
-
-  const day = dayKey(exam.date);
-  const seen = new Set();
-  return (await Student.find(query).sort({ regNo: 1 }).lean()).filter((s) => {
-    if (dayKey(s.examDate) !== day || seen.has(s.regNo)) return false;
-    seen.add(s.regNo);
-    return true;
-  });
-}
 
 export const allocateSession = async (req, res) => {
   try {
@@ -50,26 +35,17 @@ export const allocateSession = async (req, res) => {
     const groups = [];
     const empty = [];
     for (const exam of exams) {
-      const students = await findEligibleStudents(exam);
+      const students = await studentsFor(exam._id);
       if (students.length === 0) empty.push(`${exam.subject} (${exam.subjectCode})`);
       else groups.push({ key: String(exam._id), exam, students });
     }
     if (empty.length) {
-      return res.status(400).json({ message: `No eligible students for: ${empty.join(', ')}` });
+      return res.status(400).json({ message: `No students are registered for: ${empty.join(', ')}` });
     }
 
-    // A student registered for two of these papers can't sit both at once.
-    const seenRegNos = new Map();
-    for (const g of groups) {
-      for (const s of g.students) {
-        if (seenRegNos.has(s.regNo)) {
-          return res.status(400).json({
-            message: `${s.regNo} is registered for both ${seenRegNos.get(s.regNo)} and ${g.exam.subjectCode} in this session`,
-          });
-        }
-        seenRegNos.set(s.regNo, g.exam.subjectCode);
-      }
-    }
+    // Nobody can sit two papers at once.
+    const clashes = await describeClashes(exams);
+    if (clashes) return res.status(400).json({ message: clashes });
 
     // Rooms of the chosen type not already used by other exams in this session.
     const dayStart = new Date(`${day}T00:00:00.000Z`);
@@ -98,13 +74,16 @@ export const allocateSession = async (req, res) => {
       rooms,
     );
 
-    await SeatAllocation.deleteMany({ exam: { $in: examIds } });
-    await SeatAllocation.insertMany(plan.seats.map((s) => ({
+    const newSeats = plan.seats.map((s) => ({
       student: s.student,
       exam: s.group,
       room: s.room,
       seatNumber: s.seatNumber,
-    })));
+    }));
+    await runInTransaction(async (opts) => {
+      await SeatAllocation.deleteMany({ exam: { $in: examIds } }, opts);
+      await SeatAllocation.insertMany(newSeats, opts);
+    });
 
     const roomById = new Map(rooms.map((r) => [String(r._id), r]));
     const usedRooms = plan.roomsUsed.map((id) => roomById.get(String(id)));

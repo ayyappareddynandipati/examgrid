@@ -7,6 +7,17 @@ import { MdOutlineDownloadForOffline, MdOutlineAdminPanelSettings, MdOutlineScho
 import { AiOutlinePlus, AiOutlineLoading3Quarters } from 'react-icons/ai';
 import { RiShieldUserLine } from 'react-icons/ri';
 import { useToast } from './ToastProvider';
+import { Form, Field } from '../components/Form';
+
+const LABEL = 'block text-sm font-medium text-gray-700 mb-1';
+const withIcon = (icon) => (input) => (
+  <div className="relative">
+    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+      {icon}
+    </div>
+    {input}
+  </div>
+);
 
 const AddUser = () => {
   const { showToast } = useToast();
@@ -44,7 +55,7 @@ const AddUser = () => {
       ) {
         showToast(`User ID "${formData.userId}" already exists!`, 'error');
       } else {
-        showToast('Failed to add user. Please try again.', 'error');
+        showToast(err.response?.data?.msg || 'Failed to add user. Please try again.', 'error');
       }
     }
     setLoading(false);
@@ -90,6 +101,11 @@ const AddUser = () => {
         showToast(`${skipped.length} user(s) skipped (already exist).`, 'warning');
       }
 
+      const failed = results.filter(r => r.status === 'Failed');
+      if (failed.length > 0) {
+        showToast(`${failed.length} user(s) not added. ${failed[0].userId}: ${failed[0].msg}`, 'error');
+      }
+
     } catch {
       showToast('Failed to upload users. Please try again.', 'error');
     }
@@ -100,7 +116,7 @@ const AddUser = () => {
 
   const downloadTemplate = () => {
     const templateData = [
-      { userId: 'U001', name: 'John Doe', password: '123456', role: 'student' },
+      { userId: 'U001', name: 'John Doe', password: 'Welcome-U001', role: 'student' },
     ];
     const ws = XLSX.utils.json_to_sheet(templateData);
     const wb = XLSX.utils.book_new();
@@ -149,14 +165,14 @@ const AddUser = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa] p-4 sm:p-6">
-      <div className="max-w-6xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa] text-sm">
+      <div>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 md:mb-8">
           <div className="mb-4 md:mb-0">
-            <h1 className="text-3xl font-medium tracking-[-0.015em] text-[#111827]">
+            <h1 className="page-title mb-1">
               User management
             </h1>
-            <p className="text-gray-600 mt-1 sm:mt-2 text-sm sm:text-base">
+            <p className="text-gray-600">
               Easily manage user accounts and permissions
             </p>
           </div>
@@ -165,94 +181,70 @@ const AddUser = () => {
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading}
-              className={`flex items-center justify-center space-x-2 px-4 py-2 rounded-lg font-medium transition-all ${
-                uploading
-                  ? 'bg-blue-100 text-blue-600 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-md hover:shadow-lg'
-              }`}
+              className="btn btn-plain"
             >
               {uploading ? (
                 <AiOutlineLoading3Quarters className="animate-spin w-5 h-5" />
               ) : (
                 <FiUpload className="w-5 h-5" />
               )}
-              <span className="text-sm sm:text-base">{uploading ? 'Uploading...' : 'Bulk Upload'}</span>
+              <span>{uploading ? 'Uploading...' : 'Bulk Upload'}</span>
             </button>
 
             <button
               onClick={downloadTemplate}
-              className="flex items-center justify-center space-x-2 px-4 py-2 bg-white border border-gray-300 hover:border-blue-500 text-gray-700 rounded-lg font-medium shadow-sm hover:shadow-md transition-all"
+              className="btn btn-plain"
             >
-              <FiDownload className="w-5 h-5 text-blue-600" />
-              <span className="text-sm sm:text-base">Template</span>
+              <FiDownload className="w-5 h-5" />
+              <span>Template</span>
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-          <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6">
+          <div className="lg:col-span-2 ui-card p-4 sm:p-6">
             <div className="flex items-center space-x-3 mb-4 sm:mb-6">
-              <div className="p-2 bg-blue-100 rounded-lg">
-                <FiUserPlus className="w-5 sm:w-6 h-5 sm:h-6 text-blue-600" />
+              <div className="p-2 bg-[#eceff4] rounded-lg">
+                <FiUserPlus className="w-5 h-5 text-[#1e3a8a]" />
               </div>
-              <h2 className="text-lg sm:text-xl font-semibold text-gray-800">Add New User</h2>
+              <h2 className="section-title">Add New User</h2>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
+            <Form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
-                <div className="space-y-1">
-                  <label className="block text-sm font-medium text-gray-700">User ID</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <FiUser className="h-5 w-5 text-gray-400" />
-                    </div>
-                    <input
-                      type="text"
-                      name="userId"
-                      value={formData.userId}
-                      onChange={handleChange}
-                      required
-                      className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition text-sm sm:text-base"
-                      placeholder="e.g. U001"
-                    />
-                  </div>
-                </div>
+                <Field name="userId" label="User ID" required labelClass={LABEL} wrap={withIcon(<FiUser className="h-5 w-5 text-gray-500" />)}>
+                  <input
+                    type="text"
+                    value={formData.userId}
+                    onChange={handleChange}
+                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] transition"
+                    placeholder="e.g. U001"
+                  />
+                </Field>
 
-                <div className="space-y-1">
-                  <label className="block text-sm font-medium text-gray-700">Full Name</label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <FiUser className="h-5 w-5 text-gray-400" />
-                    </div>
-                    <input
-                      type="text"
-                      name="name"
-                      value={formData.name}
-                      onChange={handleChange}
-                      required
-                      className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition text-sm sm:text-base"
-                      placeholder="John Doe"
-                    />
-                  </div>
-                </div>
+                <Field name="name" label="Full Name" required labelClass={LABEL} wrap={withIcon(<FiUser className="h-5 w-5 text-gray-500" />)}>
+                  <input
+                    type="text"
+                    value={formData.name}
+                    onChange={handleChange}
+                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] transition"
+                    placeholder="John Doe"
+                  />
+                </Field>
               </div>
 
               <div className="space-y-1">
-                <label className="block text-sm font-medium text-gray-700">Password</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <FiLock className="h-5 w-5 text-gray-400" />
-                  </div>
+                <Field name="password" label="Password" required labelClass={LABEL} wrap={withIcon(<FiLock className="h-5 w-5 text-gray-500" />)}>
                   <input
                     type="password"
-                    name="password"
                     value={formData.password}
                     onChange={handleChange}
-                    required
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition text-sm sm:text-base"
+                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] transition"
                     placeholder="••••••••"
+                    minLength={8}
                   />
-                </div>
+                </Field>
+                <p className="text-xs text-gray-600">At least 8 characters. The user must change it at the first sign-in.</p>
               </div>
 
               <div className="space-y-1">
@@ -263,8 +255,8 @@ const AddUser = () => {
                       key={role}
                       className={`flex items-center space-x-2 p-2 sm:p-3 rounded-lg border cursor-pointer transition-all ${
                         formData.role === role
-                          ? 'border-blue-500 bg-blue-50'
-                          : 'border-gray-300 hover:border-blue-300'
+                          ? 'border-[#1e3a8a] bg-blue-50'
+                          : 'border-gray-300 hover:border-gray-400'
                       }`}
                     >
                       <input
@@ -276,7 +268,7 @@ const AddUser = () => {
                         className="hidden"
                       />
                       <div className={`w-4 sm:w-5 h-4 sm:h-5 rounded-full border flex items-center justify-center ${
-                        formData.role === role ? 'border-blue-500 bg-blue-500' : 'border-gray-400'
+                        formData.role === role ? 'border-[#1e3a8a] bg-[#1e3a8a]' : 'border-gray-400'
                       }`}>
                         {formData.role === role && (
                           <div className="w-1.5 sm:w-2 h-1.5 sm:h-2 rounded-full bg-white"></div>
@@ -284,7 +276,7 @@ const AddUser = () => {
                       </div>
                       <div className="flex items-center space-x-2">
                         {getRoleIcon(role)}
-                        <span className="capitalize text-sm sm:text-base">{role}</span>
+                        <span className="capitalize">{role}</span>
                       </div>
                     </label>
                   ))}
@@ -294,33 +286,29 @@ const AddUser = () => {
               <button
                 type="submit"
                 disabled={loading}
-                className={`w-full mt-4 sm:mt-6 py-2 sm:py-3 px-4 rounded-lg font-medium text-white flex items-center justify-center space-x-2 transition-all ${
-                  loading
-                    ? 'bg-blue-400 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md hover:shadow-lg'
-                }`}
+                className="btn btn-primary w-full mt-4"
               >
                 {loading ? (
                   <>
                     <AiOutlineLoading3Quarters className="animate-spin w-4 sm:w-5 h-4 sm:h-5" />
-                    <span className="text-sm sm:text-base">Adding User...</span>
+                    <span>Adding User...</span>
                   </>
                 ) : (
                   <>
                     <AiOutlinePlus className="w-4 sm:w-5 h-4 sm:h-5" />
-                    <span className="text-sm sm:text-base">Add User</span>
+                    <span>Add User</span>
                   </>
                 )}
               </button>
-            </form>
+            </Form>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 sm:p-6">
+          <div className="ui-card p-4 sm:p-6">
             <div className="flex items-center space-x-3 mb-4 sm:mb-6">
-              <div className="p-2 bg-green-100 rounded-lg">
-                <MdOutlineDownloadForOffline className="w-5 sm:w-6 h-5 sm:h-6 text-green-600" />
+              <div className="p-2 bg-[#eceff4] rounded-lg">
+                <MdOutlineDownloadForOffline className="w-5 h-5 text-[#1e3a8a]" />
               </div>
-              <h2 className="text-lg sm:text-xl font-semibold text-gray-800">Export Users</h2>
+              <h2 className="section-title">Export Users</h2>
             </div>
 
             <div className="space-y-3 sm:space-y-4">
@@ -329,7 +317,7 @@ const AddUser = () => {
                 <select
                   value={exportRole}
                   onChange={(e) => setExportRole(e.target.value)}
-                  className="w-full px-3 sm:px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition text-sm sm:text-base"
+                  className="w-full px-3 sm:px-4 py-2 rounded-lg border border-gray-300 focus:ring-2 focus:ring-[#1e3a8a] transition"
                 >
                   <option value="all">All Users</option>
                   <option value="student">Students Only</option>
@@ -340,10 +328,10 @@ const AddUser = () => {
 
               <button
                 onClick={exportUsers}
-                className="w-full mt-3 sm:mt-4 py-2 sm:py-3 px-4 bg-gradient-to-r from-green-600 to-teal-600 hover:from-green-700 hover:to-teal-700 text-white rounded-lg font-medium flex items-center justify-center space-x-2 shadow-md hover:shadow-lg transition-all"
+                className="btn btn-plain w-full"
               >
                 <FiDownload className="w-4 sm:w-5 h-4 sm:h-5" />
-                <span className="text-sm sm:text-base">Export to Excel</span>
+                <span>Export to Excel</span>
               </button>
 
               <div className="p-3 sm:p-4 bg-blue-50 rounded-lg border border-blue-100 mt-4 sm:mt-6">

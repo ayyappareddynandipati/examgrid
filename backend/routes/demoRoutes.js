@@ -3,7 +3,8 @@
 // DEMO_REFRESH_KEY is set; the caller sends that key in the X-Demo-Key header.
 import express from 'express';
 import crypto from 'node:crypto';
-import { refreshDemoData, todayIn } from '../utils/demoData.js';
+import { refreshDemoData } from '../utils/demoData.js';
+import { todayIn } from '../utils/dates.js';
 
 const router = express.Router();
 

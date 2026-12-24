@@ -1,4 +1,7 @@
+import ExamSchedule from '../models/ExamSchedule.js';
+import Registration from '../models/Registration.js';
 import Student from '../models/Student.js';
+import { matchExam, sessionKey } from '../utils/registrations.js';
 
 export const getAllStudents = async (req, res) => {
   try {
@@ -10,18 +13,7 @@ export const getAllStudents = async (req, res) => {
 
     const students = await Student.find(query)
       .sort({ department: 1, semester: 1, regNo: 1 });
-    
-    console.log(`Found ${students.length} active students`);
-    
-    // Log department distribution for debugging
-    const deptDistribution = students.reduce((acc, student) => {
-      const dept = student.department || 'Unknown';
-      acc[dept] = (acc[dept] || 0) + 1;
-      return acc;
-    }, {});
-    
-    console.log('Department distribution:', deptDistribution);
-    
+
     res.json(students);
   } catch (error) {
     console.error('Error fetching students:', error);
@@ -50,12 +42,10 @@ export const getStudentById = async (req, res) => {
 
 export const createStudent = async (req, res) => {
   try {
-    console.log('Creating student:', req.body);
     
     const student = new Student(req.body);
     const savedStudent = await student.save();
     
-    console.log('Student created successfully:', savedStudent._id);
     res.status(201).json(savedStudent);
   } catch (error) {
     console.error('Error creating student:', error);
@@ -86,7 +76,6 @@ export const createStudent = async (req, res) => {
 
 export const updateStudent = async (req, res) => {
   try {
-    console.log('Updating student:', req.params.id, req.body);
     
     const student = await Student.findByIdAndUpdate(
       req.params.id,
@@ -98,7 +87,6 @@ export const updateStudent = async (req, res) => {
       return res.status(404).json({ message: 'Student not found' });
     }
     
-    console.log('Student updated successfully:', student._id);
     res.json(student);
   } catch (error) {
     console.error('Error updating student:', error);
@@ -129,14 +117,13 @@ export const updateStudent = async (req, res) => {
 
 export const deleteStudent = async (req, res) => {
   try {
-    console.log('Deleting student:', req.params.id);
     
     const student = await Student.findByIdAndDelete(req.params.id);
     if (!student) {
       return res.status(404).json({ message: 'Student not found' });
     }
     
-    console.log('Student deleted successfully:', student._id);
+    await Registration.deleteMany({ student: student._id });
     res.json({ message: 'Student deleted successfully' });
   } catch (error) {
     console.error('Error deleting student:', error);
@@ -147,9 +134,58 @@ export const deleteStudent = async (req, res) => {
   }
 };
 
+// Registers saved students for the exams named in their rows. A row is refused,
+// with the reason, when its exam is not found or clashes with another exam of
+// that student. Rows without any exam details only save the student.
+async function registerRows(valid) {
+  const errors = [];
+  const rows = valid.filter(({ row }) => row.examDate || row.subjectCode || row.subject);
+  const regNos = [...new Set(rows.map(({ row }) => row.regNo))];
+  const [exams, students] = await Promise.all([
+    ExamSchedule.find({ isActive: { $ne: false } }).lean(),
+    Student.find({ regNo: { $in: regNos } }, 'regNo').lean(),
+  ]);
+  const studentIds = new Map(students.map((s) => [s.regNo, s._id]));
+  const examById = new Map(exams.map((e) => [String(e._id), e]));
+
+  // Exams already taken up, per student and session: "studentId 2026-12-21 FN" → exam.
+  const taken = new Map();
+  const slot = (studentId, exam) => `${studentId} ${sessionKey(exam)}`;
+  for (const r of await Registration.find({ student: { $in: students.map((s) => s._id) } }).lean()) {
+    const exam = examById.get(String(r.exam));
+    if (exam) taken.set(slot(r.student, exam), exam);
+  }
+
+  const toAdd = [];
+  let alreadyRegistered = 0;
+  for (const { index, row } of rows) {
+    const { exam, error } = matchExam(exams, row);
+    if (error) {
+      errors.push({ index, regNo: row.regNo, error });
+      continue;
+    }
+    const student = studentIds.get(row.regNo);
+    const other = taken.get(slot(student, exam));
+    if (!other) {
+      taken.set(slot(student, exam), exam);
+      toAdd.push({ student, exam: exam._id });
+    } else if (String(other._id) === String(exam._id)) {
+      alreadyRegistered += 1;
+    } else {
+      errors.push({ index, regNo: row.regNo, error: `Already registered for ${other.subjectCode} in the same session as ${exam.subjectCode}` });
+    }
+  }
+
+  if (toAdd.length) {
+    await Registration.bulkWrite(toAdd.map((pair) => ({
+      updateOne: { filter: pair, update: { $setOnInsert: pair }, upsert: true },
+    })));
+  }
+  return { counts: { added: toAdd.length, alreadyRegistered, notRegistered: errors.length }, errors };
+}
+
 export const bulkCreateStudents = async (req, res) => {
   try {
-    console.log('=== BULK CREATE STUDENTS START ===');
 
     const studentsData = req.body;
 
@@ -157,77 +193,58 @@ export const bulkCreateStudents = async (req, res) => {
       return res.status(400).json({ message: 'Input must be a non-empty array' });
     }
 
-    const processedStudents = [];
     const errors = [];
-
-    for (let i = 0; i < studentsData.length; i++) {
-      const s = studentsData[i];
-
-      try {
-        const examDate = s.examDate
-          ? new Date(Date.UTC(
-              new Date(s.examDate).getUTCFullYear(),
-              new Date(s.examDate).getUTCMonth(),
-              new Date(s.examDate).getUTCDate()
-            ))
-          : undefined;
-
-
-        const student = {
-          name: (s.name || '').toString().trim(),
-          regNo: (s.regNo || '').toString().trim().toLowerCase(),
-          department: (s.department || '').toString().trim().toUpperCase(),
-          semester: (s.semester || '').toString().trim(),
-          email: (s.email || '').toString().trim().toLowerCase(),
-          examDate,
-          subject: (s.subject || '').toString().trim(),
-          subjectCode: (s.subjectCode || '').toString().trim().toUpperCase(),
-          type: (s.type || 'regular').toString().trim().toLowerCase(),
-          isActive: true
-        };
-
-        // Validate required fields
-        if (!student.name || !student.regNo || !student.department || !student.semester) {
-          errors.push({ index: i, error: 'Missing required fields', data: s });
-          continue;
-        }
-
-        // Validate email format
-        if (student.email && !student.email.includes('@')) {
-          errors.push({ index: i, error: 'Invalid email format', data: s });
-          continue;
-        }
-
-        processedStudents.push(student);
-      } catch (err) {
-        errors.push({ index: i, error: err.message, data: s });
+    const valid = []; // { index, row } for every usable row
+    studentsData.forEach((raw, index) => {
+      const text = (value) => (value ?? '').toString().trim();
+      const row = {
+        name: text(raw?.name),
+        regNo: text(raw?.regNo).toLowerCase(),
+        department: text(raw?.department).toUpperCase(),
+        semester: text(raw?.semester),
+        email: text(raw?.email).toLowerCase(),
+        type: text(raw?.type).toLowerCase() || 'regular',
+        examDate: raw?.examDate,
+        time: text(raw?.time),
+        subject: text(raw?.subject),
+        subjectCode: text(raw?.subjectCode),
+      };
+      if (!row.name || !row.regNo || !row.department || !row.semester) {
+        errors.push({ index, error: 'Missing required fields', data: raw });
+      } else if (row.email && !row.email.includes('@')) {
+        errors.push({ index, error: 'Invalid email format', data: raw });
+      } else {
+        valid.push({ index, row });
       }
-    }
+    });
 
-    // Deduplicate by regNo
-    const seen = new Map();
-    for (const student of processedStudents) {
-      if (!seen.has(student.regNo)) {
-        seen.set(student.regNo, student);
-      }
-    }
-
-    const uniqueStudents = Array.from(seen.values());
-
-    // Prepare bulk operations
-    const bulkOps = uniqueStudents.map(student => ({
-      updateOne: {
-        filter: { regNo: student.regNo },
-        update: { $set: student },
-        upsert: true
-      }
-    }));
-
-    // Execute bulkWrite
-    const result = await Student.bulkWrite(bulkOps, { ordered: false });
-
+    // 1. Save each student once, however many exam rows they have.
+    const rowsByRegNo = new Map();
+    for (const { row } of valid) rowsByRegNo.set(row.regNo, [...(rowsByRegNo.get(row.regNo) ?? []), row]);
+    const studentOps = [...rowsByRegNo].map(([regNo, rows]) => {
+      // A supply paper can belong to an earlier semester, so it never changes
+      // the semester of a student who is already stored.
+      const regular = rows.find((row) => row.type === 'regular');
+      const { name, department, semester } = regular ?? rows[0];
+      const email = rows.find((row) => row.email)?.email;
+      const placement = { department, semester };
+      return {
+        updateOne: {
+          filter: { regNo },
+          update: {
+            $set: { name, isActive: true, ...(email && { email }), ...(regular && placement) },
+            ...(!regular && { $setOnInsert: placement }),
+          },
+          upsert: true,
+        },
+      };
+    });
+    const result = studentOps.length ? await Student.bulkWrite(studentOps, { ordered: false }) : {};
     const totalInserted = result.upsertedCount || 0;
     const totalUpdated = result.modifiedCount || 0;
+
+    // 2. Register them for their exams.
+    const registration = await registerRows(valid);
 
     // Fetch latest students and stats
     const finalStudents = await Student.find({ isActive: { $ne: false } });
@@ -237,24 +254,23 @@ export const bulkCreateStudents = async (req, res) => {
       return acc;
     }, {});
 
-    console.log('=== BULK CREATE STUDENTS SUCCESS ===');
-    console.log(`Inserted: ${totalInserted}, Updated: ${totalUpdated}`);
-    console.log('Final department distribution:', deptDistribution);
 
     res.status(201).json({
       message: 'Bulk upload completed',
       summary: {
         totalReceived: studentsData.length,
-        validRecords: processedStudents.length,
-        uniqueRecords: uniqueStudents.length,
+        validRecords: valid.length,
+        uniqueRecords: rowsByRegNo.size,
         inserted: totalInserted,
         updated: totalUpdated,
         processingErrors: errors.length,
         finalTotalStudents: finalStudents.length,
         departmentDistribution: deptDistribution
       },
+      registrations: registration.counts,
       errors: {
-        processing: errors
+        processing: errors,
+        registration: registration.errors
       }
     });
   } catch (error) {
@@ -272,7 +288,6 @@ export const getStudentsByDeptAndSem = async (req, res) => {
   try {
     const { department, semester } = req.query;
     
-    console.log('Fetching students for:', { department, semester });
     
     let query = { isActive: { $ne: false } };
     
@@ -287,7 +302,6 @@ export const getStudentsByDeptAndSem = async (req, res) => {
     const students = await Student.find(query)
       .sort({ regNo: 1 });
     
-    console.log(`Found ${students.length} students matching criteria`);
     
     res.json(students);
   } catch (error) {
@@ -323,7 +337,6 @@ export const getDepartmentStats = async (req, res) => {
       return acc;
     }, {});
     
-    console.log('Department statistics:', stats);
     res.json(stats);
   } catch (error) {
     console.error('Error fetching department stats:', error);

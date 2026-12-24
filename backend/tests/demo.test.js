@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
-import { todayIn } from '../utils/demoData.js';
+import { todayIn } from '../utils/dates.js';
 
 const KEY = 'test-demo-key';
 let s;
@@ -82,17 +82,28 @@ test('today forenoon is a mixed session with no same-paper neighbours', async ()
 });
 
 test('demo logins see today\'s exam', async () => {
-  const student = await s.login('student', '22A91A0501', 'pass123');
+  const student = await s.login('student', 'CS24001', 'pass123');
   assert.ok(student);
   const mine = (await s.call('GET', '/api/allocations', { token: student })).data;
-  assert.equal(mine.length, 1);
-  assert.equal(mine[0].exam.subjectCode, 'CS301');
-  assert.equal(mine[0].exam.date.slice(0, 10), TODAY);
+  // One student, two exams: today and tomorrow.
+  assert.deepEqual(mine.map((a) => [a.exam.subjectCode, a.exam.date.slice(0, 10)]).sort(), [['CS301', TODAY], ['CS303', addDays(1)]]);
 
   const fac = await s.login('invigilator', 'FAC001', 'pass123');
   const duty = await s.call('GET', `/api/attendance/invigilator/FAC001?date=${TODAY}&time=FN`, { token: fac });
   assert.equal(duty.status, 200, JSON.stringify(duty.data));
   assert.ok(duty.data.summary.totalStudents > 0);
+});
+
+test('both sessions today already have attendance, so no demo page is empty', async () => {
+  for (const time of ['FN', 'AN']) {
+    const { summary } = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=${time}`, { token: s.admin })).data;
+    assert.ok(summary.absent > 0, `${time} absent`);
+    assert.ok(summary.malpractice > 0, `${time} malpractice`);
+    // The demo student is left unmarked, so their hall ticket can still be scanned.
+    assert.equal(summary.students - summary.marked, 1, `${time} not marked`);
+    const counts = await s.call('POST', '/api/send-mails/counts', { token: s.admin, body: { examDate: TODAY, examTime: time } });
+    assert.equal(counts.data.absentees, summary.absent);
+  }
 });
 
 test('running it again replaces the demo instead of adding to it', async () => {
@@ -108,7 +119,7 @@ test('running it again replaces the demo instead of adding to it', async () => {
 });
 
 test('demo logins cannot change their password', async () => {
-  for (const [role, userId] of [['student', '22A91A0501'], ['invigilator', 'FAC001'], ['admin', 'demo-admin']]) {
+  for (const [role, userId] of [['student', 'CS24001'], ['invigilator', 'FAC001'], ['admin', 'demo-admin']]) {
     const r = await s.call('POST', '/api/auth/change-password', {
       body: { role, userId, currentPassword: 'pass123', newPassword: 'hijacked1' },
     });
@@ -175,6 +186,7 @@ test('demo invigilator and student can view but not change anything', async () =
   assert.equal((await s.call('GET', `/api/attendance/report/FAC001?date=${TODAY}&time=FN`, { token: fac })).status, 200);
   assert.equal((await s.call('GET', `/api/exam-day/alerts/mine?date=${TODAY}&time=FN`, { token: fac })).status, 200);
   const student = duty.data.students[0];
+  const before = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data.summary;
   for (const [method, path, body] of [
     ['POST', '/api/exam-day/alerts', { date: TODAY, time: 'FN', type: 'answer_sheets' }],
     ['POST', '/api/attendance/mark-attendance', { facultyId: 'FAC001', studentId: student?._id ?? student?.student?._id, status: 'absent' }],
@@ -185,10 +197,9 @@ test('demo invigilator and student can view but not change anything', async () =
     assert.equal(r.data.readOnly, true);
   }
   const board = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data;
-  assert.equal(board.summary.openAlerts, 0);
-  assert.equal(board.summary.absent, 0);
+  assert.deepEqual(board.summary, before);
 
-  const stu = await s.login('student', '22A91A0501', 'pass123');
+  const stu = await s.login('student', 'CS24001', 'pass123');
   assert.equal((await s.call('GET', '/api/allocations', { token: stu })).status, 200);
   const w = await s.call('POST', '/api/students/bulk', { token: stu, body: { students: [] } });
   assert.equal(w.status, 403);
@@ -204,6 +215,15 @@ test('the demo invigilator has a room in both sessions today', async () => {
   }
 });
 
+test('the demo invigilator can scan the demo student\'s hall ticket', async () => {
+  const student = await s.login('student', 'CS24001', 'pass123');
+  const { code } = (await s.call('GET', '/api/hall-ticket', { token: student })).data.exams[0];
+  const fac = await s.login('invigilator', 'FAC001', 'pass123');
+  const r = await s.call('POST', '/api/attendance/scan', { token: fac, body: { code, date: TODAY, time: 'FN' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.student.regNo, 'cs24001');
+});
+
 // Every route that can change data, for every demo login: all must be refused
 // by the read-only check before they reach the route.
 const WRITE_ROUTES = [
@@ -211,6 +231,7 @@ const WRITE_ROUTES = [
   ['POST', '/api/rooms'], ['PUT', '/api/rooms/x'], ['DELETE', '/api/rooms/x'], ['POST', '/api/rooms/bulk'],
   ['POST', '/api/exam-schedules'], ['PUT', '/api/exam-schedules/x'], ['DELETE', '/api/exam-schedules/x'], ['POST', '/api/exam-schedules/bulk'],
   ['POST', '/api/students'], ['PUT', '/api/students/x'], ['DELETE', '/api/students/x'], ['POST', '/api/students/bulk'],
+  ['DELETE', '/api/registrations/x'],
   ['POST', '/api/faculty-allocations'], ['PUT', '/api/faculty-allocations/x'], ['DELETE', '/api/faculty-allocations/x'],
   ['POST', '/api/faculty-allocations/bulk'], ['POST', '/api/faculty-allocations/clear'], ['POST', '/api/faculty-allocations/notify'],
   ['POST', '/api/attendance/mark-attendance'], ['POST', '/api/attendance/report-malpractice'],
@@ -221,7 +242,7 @@ const WRITE_ROUTES = [
 ];
 
 test('every demo login is refused on every route that changes data', async () => {
-  const logins = [['admin', 'demo-admin'], ['invigilator', 'FAC001'], ['student', '22A91A0501']];
+  const logins = [['admin', 'demo-admin'], ['invigilator', 'FAC001'], ['student', 'CS24001']];
   const before = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data.summary;
   for (const [role, userId] of logins) {
     const token = await s.login(role, userId, 'pass123');

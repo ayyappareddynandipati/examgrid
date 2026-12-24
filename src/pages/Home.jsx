@@ -12,12 +12,14 @@ const Home = () => {
   });
 
   const [recentExams, setRecentExams] = useState([]);
+  const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
 
   useEffect(() => {
     fetchDashboardData();
   }, []);
 
   const fetchDashboardData = async () => {
+    setStatus('loading');
     try {
       const [roomsRes, examsRes, studentsRes] = await Promise.all([
         axios.get(`${import.meta.env.VITE_API_URL}/api/rooms`),
@@ -48,16 +50,18 @@ const Home = () => {
       });
 
       setRecentExams(exams.slice(0, 6));
+      setStatus('ready');
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
+      setStatus('error');
     }
   };
 
   const StatCard = ({ title, value, meta }) => (
     <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-      <p className="text-xs text-[#6b7487] mb-2">{title}</p>
-      <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{value}</p>
-      {meta && <p className="text-xs text-[#4b5565] mt-2">{meta}</p>}
+      <p className="text-xs text-[#5b6476] mb-2">{title}</p>
+      <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{status === 'ready' ? value : '–'}</p>
+      <p className="text-xs text-[#4b5565] mt-2">{status === 'ready' ? meta : status === 'loading' ? 'Loading…' : 'Not loaded'}</p>
     </div>
   );
 
@@ -99,14 +103,27 @@ const Home = () => {
         <div className="px-6 py-4 border-b border-gray-900/8 flex items-center justify-between">
           <div>
             <h2 className="text-base font-medium text-[#111827]">Recent exam schedules</h2>
-            <p className="text-xs text-[#6b7487] mt-0.5">Latest entries from the examination timetable</p>
+            <p className="text-xs text-[#5b6476] mt-0.5">Latest entries from the examination timetable</p>
           </div>
-          <span className="font-mono-tabular text-xs text-[#6b7487]">
+          <span className="font-mono-tabular text-xs text-[#5b6476]">
             {recentExams.length} shown
           </span>
         </div>
 
-        {recentExams.length > 0 ? (
+        {status === 'loading' ? (
+          <p role="status" className="text-sm text-[#5b6476] text-center py-10">Loading exams…</p>
+        ) : status === 'error' ? (
+          <div role="alert" className="text-center py-10">
+            <p className="text-sm text-[#4b5565] mb-3">Could not load the exams.</p>
+            <button
+              type="button"
+              onClick={fetchDashboardData}
+              className="h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
+            >
+              Try again
+            </button>
+          </div>
+        ) : recentExams.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -135,7 +152,7 @@ const Home = () => {
                       <td className="py-3 px-4 font-medium text-[#111827]">
                         {exam.subject}
                         {exam.subjectCode && (
-                          <span className="ml-2 font-mono-tabular text-xs font-normal text-[#6b7487]">
+                          <span className="ml-2 font-mono-tabular text-xs font-normal text-[#5b6476]">
                             {exam.subjectCode}
                           </span>
                         )}
@@ -155,7 +172,7 @@ const Home = () => {
             </table>
           </div>
         ) : (
-          <p className="text-sm text-[#6b7487] text-center py-10">No exam schedules found</p>
+          <p className="text-sm text-[#5b6476] text-center py-10">No exam schedules found</p>
         )}
       </section>
     </div>

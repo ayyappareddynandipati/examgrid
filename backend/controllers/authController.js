@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import { getModelByRole, Student, Invigilator, Admin } from '../models/index.js';
-import { Model } from 'mongoose';
+import { passwordProblem } from '../utils/passwordRules.js';
 
 dotenv.config();
 
@@ -14,35 +14,41 @@ const generateToken = (user, role) => {
       userId: user.userId,
       name: user.name,
       role,
-      ...(user.readOnly ? { readOnly: true } : {})
+      ...(user.readOnly ? { readOnly: true } : {}),
+      ...(user.mustChangePassword ? { mustChangePassword: true } : {})
     },
     process.env.JWT_SECRET,
     { expiresIn: '8h' }
   );
 };
 
+// Unknown IDs are checked against this, so they take as long as a wrong password.
+const NO_USER_HASH = bcrypt.hashSync('no such user', 10);
+const WRONG_LOGIN = 'Wrong user ID or password';
+const isText = (value) => typeof value === 'string' && value !== '';
+
+/** The user if the ID and password are right, otherwise null. */
+async function findByPassword(Model, userId, password) {
+  const user = await Model.findOne({ userId });
+  const isMatch = await bcrypt.compare(password, user?.password ?? NO_USER_HASH);
+  return user && isMatch ? user : null;
+}
+
 export const login = async (req, res) => {
   try {
     const { role, userId, password } = req.body;
-    console.log("Incoming login request:", { role, userId });
+    if (!isText(userId) || !isText(password)) {
+      return res.status(400).json({ success: false, msg: 'User ID and password are required' });
+    }
 
     const Model = getModelByRole(role);
     if (!Model) {
-      console.log("Invalid role:", role);
       return res.status(400).json({ success: false, msg: 'Invalid role' });
     }
 
-    const user = await Model.findOne({ userId });
-    if (!user) {
-      console.log("User not found for ID:", userId);
-      return res.status(404).json({ success: false, msg: 'User not found' });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      console.log("Password mismatch for:", userId);
-      return res.status(401).json({ success: false, msg: 'Invalid credentials' });
-    }
+    const user = await findByPassword(Model, userId, password);
+    if (!user) return res.status(401).json({ success: false, msg: WRONG_LOGIN });
+    await req.clearAttempts();
 
     const token = generateToken(user, role);
 
@@ -54,13 +60,14 @@ export const login = async (req, res) => {
         name: user.name,
         userId: user.userId,
         role,
-        readOnly: !!user.readOnly
+        readOnly: !!user.readOnly,
+        mustChangePassword: !!user.mustChangePassword
       }
     });
 
   } catch (err) {
     console.error("Login Error:", err);
-    res.status(500).json({ success: false, msg: 'Server error', error: err.message });
+    res.status(500).json({ success: false, msg: 'Server error' });
   }
 };
 
@@ -73,12 +80,16 @@ export const addUser = async (req, res) => {
       return res.status(400).json({ success: false, msg: 'Invalid role' });
     }
 
+    const problem = passwordProblem(password, userId);
+    if (problem) return res.status(400).json({ success: false, msg: problem });
+
     const hashed = await bcrypt.hash(password, 10);
     const newUser = new Model({
       userId,
       name,
       password: hashed,
-      role
+      role,
+      mustChangePassword: true
     });
 
     await newUser.save();
@@ -103,7 +114,7 @@ export const addUser = async (req, res) => {
 export const changePassword = async (req, res) => {
   const { role, userId, currentPassword, newPassword } = req.body;
 
-  if (!role || !userId || !currentPassword || !newPassword) {
+  if (![role, userId, currentPassword, newPassword].every(isText)) {
     return res.status(400).json({
       success: false,
       msg: 'All fields are required'
@@ -119,21 +130,9 @@ export const changePassword = async (req, res) => {
   }
 
   try {
-    const user = await Model.findOne({ userId });
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        msg: 'User not found in the specified role'
-      });
-    }
-
-    const isMatch = await bcrypt.compare(currentPassword, user.password);
-    if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        msg: 'Current password is incorrect'
-      });
-    }
+    const user = await findByPassword(Model, userId, currentPassword);
+    if (!user) return res.status(401).json({ success: false, msg: WRONG_LOGIN });
+    await req.clearAttempts();
 
     if (user.demo) {
       return res.status(403).json({
@@ -142,6 +141,12 @@ export const changePassword = async (req, res) => {
       });
     }
 
+    const problem = newPassword === currentPassword
+      ? 'The new password must be different from the current one'
+      : passwordProblem(newPassword, userId);
+    if (problem) return res.status(400).json({ success: false, msg: problem });
+
+    user.mustChangePassword = false;
     user.password = await bcrypt.hash(newPassword, 10);
     await user.save();
 
@@ -156,20 +161,6 @@ export const changePassword = async (req, res) => {
       success: false,
       msg: 'Server error during password change'
     });
-  }
-};
-
-export const initAdmin = async (req, res) => {
-  try {
-    const existing = await Admin.findOne({ userId: 'admin' });
-    if (existing) return res.send('Admin already exists.');
-
-    const hashed = await bcrypt.hash('admin', 10);
-    await Admin.create({ userId: 'admin', name: 'Admin', password: hashed, role: 'admin' });
-
-    res.send('Admin created.');
-  } catch (_err) {
-    res.status(500).send('Error creating admin');
   }
 };
 
@@ -208,8 +199,14 @@ export const addMultipleUsers = async (req, res) => {
           continue;
         }
 
+        const problem = passwordProblem(password, userId);
+        if (problem) {
+          results.push({ userId, status: 'Failed', msg: problem });
+          continue;
+        }
+
         const hashed = await bcrypt.hash(password, 10);
-        const newUser = new Model({ userId, name, password: hashed, role });
+        const newUser = new Model({ userId, name, password: hashed, role, mustChangePassword: true });
         await newUser.save();
         results.push({ userId, status: 'Success' });
 

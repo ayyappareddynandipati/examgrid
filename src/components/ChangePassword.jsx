@@ -1,16 +1,21 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import './Login.css';
 import AppLogo from './AppLogo';
+import { Form, Field } from './Form';
 import { APP_NAME, ORG_SUBTITLE } from '../config';
 import { GraduationCap, UserCheck, Shield, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useToast } from '../pages/ToastProvider';
 import { PropagateLoader } from 'react-spinners';
 
+const MIN_PASSWORD_LENGTH = 8; // same as backend/utils/passwordRules.js
+
 function ChangePassword() {
-  const [role, setRole] = useState('student');
-  const [userId, setUserId] = useState('');
+  // Set when the login page sends a user here to replace their first password.
+  const { firstLogin = false, role: loginRole, userId: loginId } = useLocation().state || {};
+  const [role, setRole] = useState(loginRole || 'student');
+  const [userId, setUserId] = useState(loginId || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -30,14 +35,22 @@ function ChangePassword() {
     admin: <Shield size={20} strokeWidth={1.5} />,
   };
 
-  const handleChangePassword = async (e) => {
-    e.preventDefault();
+  const withToggle = (shown, setShown) => (input) => (
+    <div className="password-input-container">
+      {input}
+      <button
+        type="button"
+        className="toggle-password button-tag"
+        onClick={() => setShown(!shown)}
+        aria-label={shown ? 'Hide password' : 'Show password'}
+        disabled={loading}
+      >
+        {shown ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
+      </button>
+    </div>
+  );
 
-    if (!role || !userId || !currentPassword || !newPassword || !confirmPassword) {
-      showToast('Please fill all fields', 'error');
-      return;
-    }
-
+  const handleChangePassword = async () => {
     if (newPassword !== confirmPassword) {
       showToast('New passwords do not match', 'error');
       return;
@@ -59,7 +72,7 @@ function ChangePassword() {
       });
 
       if (response.data.success) {
-        showToast('Password updated', 'success');
+        showToast('Password updated. Sign in with the new one.', 'success');
         setTimeout(() => navigate('/login'), 1500);
       } else {
         showToast(response.data.msg || 'Failed to change password', 'error');
@@ -106,80 +119,61 @@ function ChangePassword() {
           <h3 className="heading-3">
             Change {role} password
           </h3>
+          {firstLogin && (
+            <p className="mb-4 text-sm text-[#4b5565]">
+              This is your first sign-in. Choose your own password to continue.
+            </p>
+          )}
 
-          <form onSubmit={handleChangePassword}>
-            <input
-              className="input-tag"
-              type="text"
-              placeholder="User ID"
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              required
-              disabled={loading}
-            />
+          <Form key={role} onSubmit={handleChangePassword}>
+            <Field name="userId" required>
+              <input
+                className="input-tag"
+                type="text"
+                aria-label="User ID"
+                placeholder="User ID *"
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                disabled={loading}
+              />
+            </Field>
 
-            <div className="password-input-container">
+            <Field name="currentPassword" required wrap={withToggle(showCurrentPassword, setShowCurrentPassword)}>
               <input
                 className="input-tag"
                 type={showCurrentPassword ? 'text' : 'password'}
-                placeholder="Current password"
+                aria-label="Current password"
+                placeholder="Current password *"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                required
                 disabled={loading}
               />
-              <button
-                type="button"
-                className="toggle-password button-tag"
-                onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                aria-label={showCurrentPassword ? 'Hide password' : 'Show password'}
-                disabled={loading}
-              >
-                {showCurrentPassword ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
-              </button>
-            </div>
+            </Field>
 
-            <div className="password-input-container">
+            <Field name="newPassword" required wrap={withToggle(showNewPassword, setShowNewPassword)}>
               <input
                 className="input-tag"
                 type={showNewPassword ? 'text' : 'password'}
-                placeholder="New password"
+                aria-label="New password"
+                placeholder={`New password * (${MIN_PASSWORD_LENGTH}+ characters)`}
+                minLength={MIN_PASSWORD_LENGTH}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                required
                 disabled={loading}
               />
-              <button
-                type="button"
-                className="toggle-password button-tag"
-                onClick={() => setShowNewPassword(!showNewPassword)}
-                aria-label={showNewPassword ? 'Hide password' : 'Show password'}
-                disabled={loading}
-              >
-                {showNewPassword ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
-              </button>
-            </div>
+            </Field>
 
-            <div className="password-input-container">
+            <Field name="confirmPassword" required wrap={withToggle(showConfirmPassword, setShowConfirmPassword)}>
               <input
                 className="input-tag"
                 type={showConfirmPassword ? 'text' : 'password'}
-                placeholder="Confirm new password"
+                aria-label="Confirm new password"
+                placeholder="Confirm new password *"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                required
                 disabled={loading}
               />
-              <button
-                type="button"
-                className="toggle-password button-tag"
-                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-                disabled={loading}
-              >
-                {showConfirmPassword ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
-              </button>
-            </div>
+            </Field>
 
             {loading ? (
               <div className="loader-container">
@@ -190,7 +184,7 @@ function ChangePassword() {
                 Update password
               </button>
             )}
-          </form>
+          </Form>
 
           <button
             type="button"

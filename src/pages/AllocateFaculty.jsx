@@ -21,6 +21,10 @@ import axios from 'axios';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
+import { formatDay, pickExam } from '../utils/examDay';
+import { demoSession } from '../utils/demoSession';
+import { Form, Field } from '../components/Form';
+import { blockName } from '../utils/blockName';
 
 const AllocateFaculty = () => {
   const [facultyAllocations, setFacultyAllocations] = useState([]);
@@ -59,6 +63,11 @@ const AllocateFaculty = () => {
       
       setFacultyAllocations(allocationsRes.data);
       setExams(examsRes.data);
+      const exam = demoSession() && pickExam(examsRes.data);
+      if (exam) {
+        setSelectedDate((current) => current || exam.date.slice(0, 10));
+        setSelectedTime((current) => current || exam.time);
+      }
     } catch (error) {
       console.error('Error fetching initial data:', error);
       toast.error('Error fetching data. Please refresh the page.');
@@ -146,7 +155,8 @@ const AllocateFaculty = () => {
         
         setFacultyList(normalizedData);
         setShowUploadModal(false);
-        toast.success(`Faculty data uploaded successfully! ${data.length} records loaded.`);
+        // The list stays in this page; only the allocation itself is saved.
+        toast(`Staff list opened: ${data.length} people. Nothing is saved until you allocate.`);
       } catch (error) {
         console.error('Error uploading faculty:', error);
         toast.error('Error uploading faculty data');
@@ -506,7 +516,7 @@ const AllocateFaculty = () => {
       'Subject Code': allocation.exam.subjectCode,
       'Department': allocation.exam.department,
       'Semester': allocation.exam.semester,
-      'Date': new Date(allocation.exam.date).toLocaleDateString(),
+      'Date': formatDay(allocation.exam.date),
       'Time': allocation.exam.time
     }));
 
@@ -557,7 +567,7 @@ const AllocateFaculty = () => {
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa]">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa] text-sm">
       <Toaster 
         position="top-right"
         toastOptions={{
@@ -585,20 +595,20 @@ const AllocateFaculty = () => {
       
       <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
-          <h1 className="text-2xl sm:text-4xl font-bold text-gray-800 mb-2">Faculty Allocation System</h1>
+          <h1 className="page-title mb-1">Faculty Allocation System</h1>
           <p className="text-gray-600">Smart assignment of invigilators to examination rooms</p>
         </div>
         <div className="flex flex-wrap gap-2 sm:gap-4">
           <button
             onClick={downloadFacultyTemplate}
-            className="flex items-center space-x-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors shadow-md"
+            className="btn btn-plain"
           >
             <Download className="h-5 w-5" />
             <span>Download Template</span>
           </button>
           <button
             onClick={() => setShowUploadModal(true)}
-            className="flex items-center space-x-2 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors shadow-md"
+            className="btn btn-plain"
           >
             <Upload className="h-5 w-5" />
             <span>Upload Faculty</span>
@@ -606,76 +616,41 @@ const AllocateFaculty = () => {
           <button
             onClick={downloadAllocations}
             disabled={!selectedDate || !selectedTime || displayAllocations.length === 0}
-            className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shadow-md"
+            className="btn btn-plain"
           >
             <Download className="h-5 w-5" />
             <span>Export Allocations</span>
           </button>
-      <button
-  onClick={notifyFaculties}
-  disabled={notifying}
-  className={`flex items-center gap-2 px-5 py-3 rounded-xl  text-white font-medium
-    ${notifying ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'}
-    transition duration-200 ease-in-out shadow-md focus:outline-none focus:ring-2 focus:ring-blue-300`}
->
-  {notifying ? (
-    <>
-      <svg
-        className="animate-spin h-5 w-5 text-white"
-        xmlns="http://www.w3.org/2000/svg"
-        fill="none"
-        viewBox="0 0 24 24"
-      >
-        <circle
-          className="opacity-25"
-          cx="12"
-          cy="12"
-          r="10"
-          stroke="currentColor"
-          strokeWidth="4"
-        />
-        <path
-          className="opacity-75"
-          fill="currentColor"
-          d="M4 12a8 8 0 018-8v8z"
-        />
-      </svg>
-      Notifying...
-    </>
-  ) : (
-    <>
-      <Mail className="h-5 w-5" />
-      Notify
-    </>
-  )}
-</button>
-
+          <button onClick={notifyFaculties} disabled={notifying} className="btn btn-plain">
+            {notifying ? <RefreshCw className="h-5 w-5 animate-spin" /> : <Mail className="h-5 w-5" />}
+            <span>{notifying ? 'Notifying...' : 'Notify'}</span>
+          </button>
         </div>
       </div>
 
       {facultyList.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
-          <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center">
-            <Users className="h-6 w-6 mr-2 text-indigo-600" />
+        <div className="ui-card p-6 mb-8">
+          <h2 className="section-title mb-4 flex items-center">
+            <Users className="h-6 w-6 mr-2 text-[#1e3a8a]" />
             Faculty Pool Information
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-green-50 rounded-lg p-4 border border-green-200">
+            <div className="bg-[#f5f7fa] rounded-lg p-4 border border-gray-900/8">
               <div className="flex items-center space-x-2 mb-2">
-                <UserCheck className="h-5 w-5 text-green-600" />
-                <h3 className="font-semibold text-green-800">Faculty Members</h3>
+                <UserCheck className="h-5 w-5 text-[#5b6476]" />
+                <h3 className="font-medium text-[#111827]">Faculty Members</h3>
               </div>
-              <p className="text-2xl font-bold text-green-600">{facultyPool.length}</p>
-              <p className="text-sm text-green-700">Available for allocation</p>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums mb-2">{facultyPool.length}</p>
+              <p className="text-sm text-[#4b5565]">Available for allocation</p>
             </div>
-            
-            <div className="bg-orange-50 rounded-lg p-4 border border-orange-200">
+
+            <div className="bg-[#f5f7fa] rounded-lg p-4 border border-gray-900/8">
               <div className="flex items-center space-x-2 mb-2">
-                <Users className="h-5 w-5 text-orange-600" />
-                <h3 className="font-semibold text-orange-800">Lab Technicians</h3>
+                <Users className="h-5 w-5 text-[#5b6476]" />
+                <h3 className="font-medium text-[#111827]">Lab Technicians</h3>
               </div>
-              <p className="text-2xl font-bold text-orange-600">{labTechPool.length}</p>
-              <p className="text-sm text-orange-700">Available for allocation</p>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums mb-2">{labTechPool.length}</p>
+              <p className="text-sm text-[#4b5565]">Available for allocation</p>
             </div>
             
             <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
@@ -686,16 +661,16 @@ const AllocateFaculty = () => {
               <div className="text-sm text-blue-700 space-y-1">
                 <p>≤24 students: 1 faculty</p>
                 <p>25-36 students: 1 faculty + 1 lab tech</p>
-                <p>36 students: 1 faculty + 2 lab techs</p>
+                <p>Above 36 students: 1 faculty + 2 lab techs</p>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
-        <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center">
-          <Calendar className="h-6 w-6 mr-2 text-indigo-600" />
+      <div className="ui-card p-6 mb-8">
+        <h2 className="section-title mb-4 flex items-center">
+          <Calendar className="h-6 w-6 mr-2 text-[#1e3a8a]" />
           Select Exam Date & Time
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -705,7 +680,7 @@ const AllocateFaculty = () => {
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
             />
           </div>
           
@@ -714,7 +689,7 @@ const AllocateFaculty = () => {
             <select
               value={selectedTime}
               onChange={(e) => setSelectedTime(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
             >
               <option value="">Select Time</option>
               <option value="FN">Forenoon (FN)</option>
@@ -726,7 +701,7 @@ const AllocateFaculty = () => {
             <button
               onClick={smartAllocateFaculty}
               disabled={!selectedDate || !selectedTime || allocating || facultyList.length === 0 || availableRooms.length === 0}
-              className="flex items-center space-x-2 px-6 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shadow-md"
+              className="btn btn-primary"
             >
               {allocating ? <RefreshCw className="h-5 w-5 animate-spin" /> : <Shuffle className="h-5 w-5" />}
               <span>{allocating ? 'Allocating...' : 'Smart Allocate'}</span>
@@ -737,7 +712,7 @@ const AllocateFaculty = () => {
             <button
               onClick={fetchInitialData}
               disabled={loading}
-              className="flex items-center space-x-2 px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shadow-md"
+              className="btn btn-plain"
             >
               {loading ? <RefreshCw className="h-5 w-5 animate-spin" /> : <RefreshCw className="h-5 w-5" />}
               <span>Refresh</span>
@@ -750,7 +725,7 @@ const AllocateFaculty = () => {
             <div className="flex items-center space-x-2 mb-2">
               <CheckCircle className="h-5 w-5 text-blue-600" />
               <p className="text-blue-800 font-medium">
-                Selected: {new Date(selectedDate).toLocaleDateString()} - {selectedTime}
+                Selected: {formatDay(selectedDate)} - {selectedTime}
               </p>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm text-blue-700">
@@ -778,9 +753,9 @@ const AllocateFaculty = () => {
       </div>
 
       {availableRooms.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
-          <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center">
-            <Building2 className="h-6 w-6 mr-2 text-indigo-600" />
+        <div className="ui-card p-6 mb-8">
+          <h2 className="section-title mb-4 flex items-center">
+            <Building2 className="h-6 w-6 mr-2 text-[#1e3a8a]" />
             Available Rooms for Selected Date & Time
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -809,11 +784,11 @@ const AllocateFaculty = () => {
               return (
                 <div key={room._id} className={`${bgColor} rounded-lg p-4 border-l-4 ${borderColor} shadow-sm`}>
                   <div className="flex items-center space-x-2 mb-2">
-                    <Building2 className="h-5 w-5 text-indigo-600" />
+                    <Building2 className="h-5 w-5 text-[#1e3a8a]" />
                     <span className="font-semibold text-gray-800">{room.room_no}</span>
                   </div>
                   <div className="space-y-1 text-sm text-gray-600">
-                    <p>Block {room.block} • Floor {room.floor_no}</p>
+                    <p>{blockName(room.block)} • Floor {room.floor_no}</p>
                     <div className="flex items-center space-x-1">
                       <Users className="h-4 w-4" />
                       <span>{studentsInRoom} students</span>
@@ -833,55 +808,55 @@ const AllocateFaculty = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Total Allocations</h3>
-              <p className="text-3xl font-bold text-blue-600">{displayAllocations.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Total Allocations</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{displayAllocations.length}</p>
             </div>
-            <UserCheck className="h-8 w-8 text-blue-600" />
+            <UserCheck className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
         
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Faculty Available</h3>
-              <p className="text-3xl font-bold text-green-600">{facultyPool.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Faculty Available</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{facultyPool.length}</p>
             </div>
-            <UserCheck className="h-8 w-8 text-green-600" />
+            <UserCheck className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
         
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Lab Techs Available</h3>
-              <p className="text-3xl font-bold text-orange-600">{labTechPool.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Lab Techs Available</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{labTechPool.length}</p>
             </div>
-            <Users className="h-8 w-8 text-orange-600" />
+            <Users className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
         
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Available Rooms</h3>
-              <p className="text-3xl font-bold text-purple-600">{availableRooms.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Available Rooms</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{availableRooms.length}</p>
             </div>
-            <Building2 className="h-8 w-8 text-purple-600" />
+            <Building2 className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
+      <div className="ui-card overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-          <h2 className="text-xl font-bold text-gray-800">Faculty Allocations</h2>
+          <h2 className="section-title">Faculty Allocations</h2>
           <button
             onClick={() => setShowModal(true)}
             disabled={!selectedDate || !selectedTime || availableRooms.length === 0}
-            className="flex items-center space-x-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shadow-md"
+            className="btn btn-plain"
           >
             <Plus className="h-5 w-5" />
             <span>Add Manual Allocation</span>
@@ -922,9 +897,9 @@ const AllocateFaculty = () => {
                   </td>
                   <td className="px-6 py-4">
                     <div className="flex items-center space-x-2">
-                      <Building2 className="h-4 w-4 text-gray-500" />
+                      <Building2 className="h-4 w-4 text-gray-600" />
                       <span className="font-medium">{allocation.room.room_no}</span>
-                      <span className="text-gray-500">({allocation.room.block})</span>
+                      <span className="text-gray-600">({allocation.room.block})</span>
                     </div>
                   </td>
                   <td className="px-6 py-4">
@@ -938,11 +913,11 @@ const AllocateFaculty = () => {
                   <td className="px-6 py-4">
                     <div className="space-y-1">
                       <div className="flex items-center space-x-2">
-                        <Calendar className="h-4 w-4 text-gray-500" />
-                        <span className="text-sm">{new Date(allocation.exam.date).toLocaleDateString()}</span>
+                        <Calendar className="h-4 w-4 text-gray-600" />
+                        <span className="text-sm">{formatDay(allocation.exam.date)}</span>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <Clock className="h-4 w-4 text-gray-500" />
+                        <Clock className="h-4 w-4 text-gray-600" />
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                           allocation.exam.time === 'FN' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'
                         }`}>
@@ -955,7 +930,7 @@ const AllocateFaculty = () => {
                     <div className="flex space-x-2">
                       <button
                         onClick={() => handleEdit(allocation)}
-                        className="p-2 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors"
+                        className="p-2 text-[#1e3a8a] hover:bg-[#eceff4] rounded-lg transition-colors"
                         title="Edit allocation"
                       >
                         <Edit className="h-4 w-4" />
@@ -976,8 +951,8 @@ const AllocateFaculty = () => {
           
           {displayAllocations.length === 0 && (
             <div className="text-center py-12">
-              <AlertTriangle className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-              <p className="text-gray-500 text-lg">
+              <AlertTriangle className="h-12 w-12 text-gray-500 mx-auto mb-4" />
+              <p className="text-gray-600 text-lg">
                 {selectedDate && selectedTime 
                   ? 'No faculty allocations found for selected date and time' 
                   : 'Select date and time to view allocations'
@@ -989,14 +964,14 @@ const AllocateFaculty = () => {
       </div>
 
       {showUploadModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-8 w-full max-w-md shadow-2xl">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">Upload Faculty Data</h2>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md">
+            <h2 className="section-title mb-6">Upload Faculty Data</h2>
             
             <div className="space-y-4">
               <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
                 <p className="text-blue-800 text-sm">
-                  Upload Excel file with faculty information including <strong>facultyName</strong>, <strong>facultyId</strong>, <strong>department</strong>, and <strong>designation</strong>.
+                  Upload Excel file with faculty information including <strong>facultyName</strong>, <strong>facultyId</strong>, <strong>email</strong>, <strong>department</strong>, and <strong>designation</strong>.
                 </p>
               </div>
               
@@ -1010,14 +985,14 @@ const AllocateFaculty = () => {
                 type="file"
                 accept=".xlsx,.xls"
                 onChange={handleFileUpload}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                 disabled={uploading}
               />
               
               <div className="flex space-x-4 pt-4">
                 <button
                   onClick={() => setShowUploadModal(false)}
-                  className="flex-1 bg-gray-300 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-400 transition-colors"
+                  className="flex-1 btn btn-plain"
                   disabled={uploading}
                 >
                   Cancel
@@ -1036,69 +1011,60 @@ const AllocateFaculty = () => {
       )}
 
       {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-8 w-full max-w-2xl shadow-2xl">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <h2 className="section-title mb-6">
               {editingAllocation ? 'Edit Faculty Allocation' : 'Manual Faculty Allocation'}
             </h2>
             
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <Form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Faculty Name</label>
+                <Field name="facultyName" label="Faculty Name" required>
                   <input
                     type="text"
                     value={formData.facultyName}
                     onChange={(e) => setFormData({ ...formData, facultyName: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   />
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Faculty ID</label>
+                </Field>
+
+                <Field name="facultyId" label="Faculty ID" required>
                   <input
                     type="text"
                     value={formData.facultyId}
                     onChange={(e) => setFormData({ ...formData, facultyId: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   />
-                </div>
+                </Field>
               </div>
 
-              <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
-              <input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                placeholder="faculty@example.com"
-              />
-            </div>
-              
+              <Field name="email" label="Email" required>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
+                  placeholder="faculty@example.com"
+                />
+              </Field>
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Designation</label>
+                <Field name="designation" label="Designation" required>
                   <select
                     value={formData.designation}
                     onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   >
                     <option value="faculty">Faculty</option>
                     <option value="lab technician">Lab Technician</option>
                   </select>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Role</label>
+                </Field>
+
+                <Field name="role" label="Role" required>
                   <select
                     value={formData.role}
                     onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   >
                     {roles.map((role) => (
                       <option key={role} value={role}>
@@ -1106,45 +1072,43 @@ const AllocateFaculty = () => {
                       </option>
                     ))}
                   </select>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Room</label>
+                </Field>
+
+                <Field name="roomId" label="Room" required>
                   <select
                     value={formData.roomId || ''}
                     onChange={(e) => setFormData({ ...formData, roomId: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   >
                     <option value="">Select a room</option>
                     {availableRooms.map((room) => {
                       const studentsInRoom = seatAllocations.filter(allocation => allocation.room._id === room._id).length;
                       return (
                         <option key={room._id} value={room._id}>
-                          {room.room_no} - Block {room.block} ({studentsInRoom} students)
+                          {room.room_no} - {blockName(room.block)} ({studentsInRoom} students)
                         </option>
                       );
                     })}
                   </select>
-                </div>
+                </Field>
               </div>
               
               <div className="flex space-x-4 pt-6">
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors shadow-md"
+                  className="flex-1 btn btn-primary"
                 >
                   {editingAllocation ? 'Update' : 'Allocate'} Faculty
                 </button>
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="flex-1 bg-gray-300 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-400 transition-colors"
+                  className="flex-1 btn btn-plain"
                 >
                   Cancel
                 </button>
               </div>
-            </form>
+            </Form>
           </div>
         </div>
       )}

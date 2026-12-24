@@ -2,8 +2,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
+import { todayIn } from '../utils/dates.js';
 
-const DATE = '2026-12-21';
+const DATE = todayIn(); // invigilators can mark attendance only on the exam day
 const Q = `date=${DATE}&time=FN`;
 let srv;
 const s = {};
@@ -12,10 +13,9 @@ const call = (...a) => srv.call(...a);
 before(async () => {
   srv = await startServer();
   s.admin = await srv.login('admin', 'admin', 'admin');
-  const add = (body) => call('POST', '/api/auth/add', { token: s.admin, body });
-  await add({ role: 'invigilator', userId: 'FAC001', name: 'Dr. One', password: 'p1' });
-  await add({ role: 'invigilator', userId: 'FAC002', name: 'Dr. Two', password: 'p2' });
-  await add({ role: 'student', userId: '22A91A0501', name: 'Aarav', password: 's1' });
+  await srv.addUser('invigilator', 'FAC001', 'Dr. One', 'p1');
+  await srv.addUser('invigilator', 'FAC002', 'Dr. Two', 'p2');
+  await srv.addUser('student', 'CS24001', 'Aarav', 's1');
 
   await call('POST', '/api/rooms/bulk', {
     token: s.admin,
@@ -46,8 +46,8 @@ before(async () => {
   await call('POST', '/api/students/bulk', {
     token: s.admin,
     body: [
-      student('22A91A0501', 'CS301', 'OS'), student('22A91A0502', 'CS301', 'OS'), student('22A91A0503', 'CS301', 'OS'),
-      student('22A91A0510', 'CS302', 'DB'),
+      student('CS24001', 'CS301', 'OS'), student('CS24002', 'CS301', 'OS'), student('CS24003', 'CS301', 'OS'),
+      student('CS24010', 'CS302', 'DB'),
     ],
   });
   // OS → classrooms, DB → the drawing hall.
@@ -66,7 +66,7 @@ before(async () => {
 
   s.fac1 = await srv.login('invigilator', 'FAC001', 'p1');
   s.fac2 = await srv.login('invigilator', 'FAC002', 'p2');
-  s.student = await srv.login('student', '22A91A0501', 's1');
+  s.student = await srv.login('student', 'CS24001', 's1');
 });
 
 after(async () => { await srv?.stop(); });

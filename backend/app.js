@@ -12,6 +12,9 @@ import authRoutes from './routes/authRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
 import sendMailsRoutes from './routes/Sendmailsroute.js';
 import examDayRoutes from './routes/examDayRoutes.js';
+import registrationRoutes from './routes/registrationRoutes.js';
+import { getHallTicket } from './controllers/hallTicketController.js';
+import { getMyExams } from './controllers/myExamsController.js';
 import demoRoutes from './routes/demoRoutes.js';
 import { authenticate, authorize, adminForWrites, studentListOnly } from './middleware/auth.js';
 
@@ -38,6 +41,10 @@ export async function connectDb() {
 }
 
 const app = express();
+
+// Vercel and Render put one proxy in front of the app. Trusting it makes req.ip the
+// visitor's address, which the login limit uses.
+app.set('trust proxy', 1);
 
 // Extra allowed frontend URLs come from CORS_ORIGINS (comma-separated),
 // e.g. CORS_ORIGINS=https://your-app.vercel.app
@@ -81,12 +88,15 @@ app.use(async (req, res, next) => {
 });
 
 // Every route needs a login except /api/auth/login, /api/auth/change-password
-// (checks the current password itself), /api/auth/init-admin and /api/health.
+// (checks the current password itself), /api/auth/logout and /api/health.
 app.use('/api/auth', authRoutes);
 app.use('/api/rooms', authenticate, adminForWrites, roomRoutes);
 app.use('/api/exam-schedules', authenticate, adminForWrites, examScheduleRoutes);
-app.use('/api/students', authenticate, studentListOnly, adminForWrites, studentRoutes);
-app.use('/api/faculty-allocations', authenticate, adminForWrites, facultyAllocationRoutes);
+app.use('/api/students', authenticate, authorize('admin', 'student'), studentListOnly, adminForWrites, studentRoutes);
+app.use('/api/registrations', authenticate, authorize('admin', 'student'), adminForWrites, registrationRoutes);
+app.get('/api/hall-ticket', authenticate, authorize('student'), getHallTicket);
+app.get('/api/my-exams', authenticate, authorize('student'), getMyExams);
+app.use('/api/faculty-allocations', authenticate, authorize('admin', 'invigilator'), adminForWrites, facultyAllocationRoutes);
 app.use('/api/attendance', authenticate, authorize('invigilator', 'admin'), attendanceRoutes);
 app.use('/api/send-mails', authenticate, authorize('admin'), sendMailsRoutes);
 app.use('/api/exam-day', authenticate, examDayRoutes); // live board, room swap, help alerts

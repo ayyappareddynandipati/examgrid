@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+/* Fonts are served from public/fonts. "optional" never swaps the font on a page
+   that is already showing, and the fallback has the same size as Inter, so
+   buttons and text do not move while a page loads. */
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  size-adjust: 107.06%;
+  ascent-override: 90.49%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: optional;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: optional;
+}
+
 :root {
   --ease-unslop: cubic-bezier(0.22, 1, 0.36, 1);
   --surface-page: #f5f7fa;
@@ -14,11 +47,40 @@
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   background-color: var(--surface-page);
   color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Shared look of the admin pages. Utility classes on an element still win over these. */
+@layer components {
+  .page-title {
+    @apply text-3xl font-medium tracking-[-0.015em] text-[#111827];
+  }
+  .section-title {
+    @apply text-lg font-medium text-[#111827];
+  }
+  .ui-card {
+    @apply bg-white rounded-xl border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)];
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 min-h-9 px-4 py-1.5 rounded-lg border text-sm font-medium cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply bg-[#1e3a8a] border-[#1e3a8a] text-white enabled:hover:bg-[#172554];
+  }
+  .btn-plain {
+    @apply bg-white border-gray-900/12 text-[#111827] hover:bg-[#eceff4];
+  }
+  .btn-danger {
+    @apply bg-white border-red-300 text-red-700 hover:bg-red-50;
+  }
+}
+
+[aria-invalid='true'] {
+  border-color: #b91c1c;
 }
 
 .font-mono-tabular {

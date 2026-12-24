@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, ChevronDown, FileSpreadsheet, LayoutGrid, UserCheck, Radio,
-  ShieldCheck, ClipboardCheck, GraduationCap, Shuffle, RefreshCw, Lock, Settings2, AlertTriangle,
+  ShieldCheck, ClipboardCheck, GraduationCap, Shuffle, RefreshCw, Lock, QrCode, AlertTriangle,
   Menu, X, Github,
 } from 'lucide-react';
 import AppLogo from '../components/AppLogo';
@@ -11,6 +11,7 @@ import usePageTitle from '../hooks/usePageTitle';
 import { APP_NAME, ORG_NAME, ORG_SUBTITLE, DEMO_MODE } from '../config';
 
 const REPO_URL = 'https://github.com/ayyappareddynandipati/examgrid';
+const API_DOCS_URL = `${REPO_URL}/blob/main/docs/API.md`;
 const AUTHOR = {
   name: 'Ayyappa Reddy Nandipati',
   linkedin: 'https://www.linkedin.com/in/ayyappareddynandipati/',
@@ -32,17 +33,17 @@ const steps = [
 
 const roles = [
   { icon: ShieldCheck, title: 'Admin', items: ['Schedules, rooms and users', 'Seat and duty allocation', 'Live exam-day board', 'Emergency room swaps'] },
-  { icon: ClipboardCheck, title: 'Invigilator', items: ['Assigned room and seat chart', 'One-tap attendance', 'Report malpractice', 'Help button to the exam cell'] },
-  { icon: GraduationCap, title: 'Student', items: ['Upcoming exams', 'Room, block and seat number', 'Invigilator name', 'Countdown to the exam'] },
+  { icon: ClipboardCheck, title: 'Invigilator', items: ['Assigned room and seat chart', 'Scan tickets, one-tap attendance', 'Report malpractice', 'Help button to the exam cell'] },
+  { icon: GraduationCap, title: 'Student', items: ['Hall ticket with a QR code', 'Room, block and seat number', 'Invigilator name', 'Countdown to the exam'] },
 ];
 
 const features = [
+  { icon: QrCode, title: 'Hall ticket with a QR code', text: 'Students download it, and invigilators scan it at the exam hall.' },
   { icon: Shuffle, title: 'Mixed seating', text: 'Several exams share a room without same-paper neighbours.' },
   { icon: Radio, title: 'Live exam-day board', text: 'Every room, every alert, updated in seconds.' },
   { icon: RefreshCw, title: 'Emergency room swap', text: 'Move a whole room to a spare hall in one step.' },
   { icon: FileSpreadsheet, title: 'Excel import & export', text: 'Bulk uploads, seating sheets and duty reports.' },
   { icon: Lock, title: 'Role-based login', text: 'JWT sessions with per-role access rules.' },
-  { icon: Settings2, title: 'Auto duty allocation', text: 'Invigilators matched to rooms by student count.' },
 ];
 
 // Example data for the hero preview only.
@@ -91,7 +92,7 @@ const Landing = ({ onLogin }) => {
     <div className="min-h-screen bg-[#f5f7fa] text-[#111827]">
       {/* Top bar */}
       <header className="sticky top-0 z-20 bg-white border-b border-gray-900/8">
-        <div className="mx-auto max-w-6xl px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="mx-auto max-w-6xl px-5 max-[359px]:px-3 sm:px-8 h-16 flex items-center justify-between gap-4 max-[359px]:gap-2">
           <Link
             to="/"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -101,11 +102,11 @@ const Landing = ({ onLogin }) => {
             <AppLogo size={36} />
             <div className="leading-tight">
               <div className="font-bold text-lg">{APP_NAME}</div>
-              <div className="hidden sm:block text-xs text-gray-500">{ORG_SUBTITLE}</div>
+              <div className="hidden sm:block text-xs text-gray-600">{ORG_SUBTITLE}</div>
             </div>
           </Link>
 
-          <div className="flex items-center gap-3 sm:gap-6">
+          <div className="flex items-center gap-3 max-[359px]:gap-1 sm:gap-6">
             <nav aria-label="Page sections" className="hidden md:flex items-center gap-6 text-sm text-gray-600">
               {SECTION_LINKS.map((link) => (
                 <a key={link.href} href={link.href} className="hover:text-[#111827] transition-colors">
@@ -120,7 +121,7 @@ const Landing = ({ onLogin }) => {
               rel="noopener noreferrer"
               aria-label="Source code on GitHub"
               title="Source code on GitHub"
-              className="hidden min-[360px]:inline-flex items-center justify-center rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-[#111827] transition-colors"
+              className="hidden sm:inline-flex items-center justify-center rounded-lg p-2 text-gray-600 hover:bg-gray-100 hover:text-[#111827] transition-colors"
             >
               <Github className="h-5 w-5" />
             </a>
@@ -195,13 +196,13 @@ const Landing = ({ onLogin }) => {
           <div className="rounded-2xl bg-white p-5 text-[#111827] shadow-[0_30px_80px_rgba(0,0,0,0.45)]" aria-label="Example of the live exam-day board">
             <div className="flex items-center justify-between mb-4">
               <span className="font-semibold text-sm">Exam day · FN session</span>
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Example</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Example</span>
             </div>
             <div className="grid grid-cols-4 gap-2 mb-4">
               {[['6', 'Rooms in use'], ['184', 'Students'], ['7', 'Absent'], ['1', 'Help request']].map(([n, l]) => (
                 <div key={l} className="rounded-lg border border-gray-900/8 p-2.5">
                   <div className="text-xl font-bold">{n}</div>
-                  <div className="text-[11px] text-gray-500">{l}</div>
+                  <div className="text-[11px] text-gray-600">{l}</div>
                 </div>
               ))}
             </div>
@@ -214,9 +215,9 @@ const Landing = ({ onLogin }) => {
                 <div key={r.no} className="rounded-lg border border-gray-900/8 p-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-bold">{r.no}</span>
-                    <span className={r.help ? 'text-amber-700' : 'text-emerald-600'}>{r.help ? 'Help' : 'Running'}</span>
+                    <span className={r.help ? 'text-amber-700' : 'text-emerald-700'}>{r.help ? 'Help' : 'Running'}</span>
                   </div>
-                  <p className="mt-1 text-gray-500">{r.exam}<br />{r.staff}</p>
+                  <p className="mt-1 text-gray-600">{r.exam}<br />{r.staff}</p>
                 </div>
               ))}
             </div>
@@ -256,7 +257,7 @@ const Landing = ({ onLogin }) => {
                 <h3 className="mb-3 text-lg font-semibold">{r.title}</h3>
                 <ul className="space-y-1.5 text-sm text-[#4b5565]">
                   {r.items.map((it) => (
-                    <li key={it}><span className="mr-1.5 text-gray-400">·</span>{it}</li>
+                    <li key={it}><span className="mr-1.5 text-gray-500">·</span>{it}</li>
                   ))}
                 </ul>
               </div>
@@ -308,7 +309,7 @@ const Landing = ({ onLogin }) => {
         </div>
       </section>
 
-      <footer className="border-t border-gray-900/8 bg-white py-8 text-sm text-gray-500">
+      <footer className="border-t border-gray-900/8 bg-white py-8 text-sm text-gray-600">
         <div className="mx-auto max-w-6xl px-5 sm:px-8 flex flex-col sm:flex-row justify-between gap-4">
           <div>
             <div>{APP_NAME} · {ORG_SUBTITLE}</div>
@@ -317,6 +318,7 @@ const Landing = ({ onLogin }) => {
           <nav aria-label="Project links" className="flex flex-wrap items-center gap-x-6 gap-y-2">
             {[
               { label: 'GitHub', aria: 'Source code on GitHub', href: REPO_URL },
+              { label: 'API docs', aria: 'API docs on GitHub', href: API_DOCS_URL },
               { label: 'LinkedIn', href: AUTHOR.linkedin },
               { label: 'Portfolio', href: AUTHOR.portfolio },
             ].map((link) => (

@@ -17,7 +17,7 @@ const admin = [authenticate, authorize('admin')];
 
 router.post('/allocate-seats', ...admin, allocateSeats);
 router.post('/allocate-session', ...admin, allocateSession); // mixed seating for several exams
-router.get('/allocations', authenticate, getAllocations); // students get only their own
+router.get('/allocations', authenticate, authorize('admin', 'student'), getAllocations); // students get only their own
 router.get('/room-availability', ...admin, checkRoomAvailability);
 router.delete('/allocations/:id', ...admin, deleteAllocation);
 router.delete('/allocations/exam/:examId', ...admin, deleteAllocationsByExam);

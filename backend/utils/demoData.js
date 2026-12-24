@@ -2,11 +2,12 @@
 // calendar, so a visitor always finds an exam "today".
 //
 // refreshDemoData() rebuilds only the demo exams (the subject codes below) and
-// everything attached to them: seats, invigilator duties, attendance, help
+// everything attached to them: registrations, seats, invigilator duties, attendance, help
 // requests and room swaps. Other exams, rooms in use and the admin account are
 // left alone. Demo logins are reset to the password "pass123" and are all
 // read-only: visitors can look at everything but change nothing.
 import bcrypt from 'bcryptjs';
+import Registration from '../models/Registration.js';
 import Room from '../models/Room.js';
 import ExamSchedule from '../models/ExamSchedule.js';
 import Student from '../models/Student.js';
@@ -22,11 +23,11 @@ export const DEMO_PASSWORD = 'pass123';
 const DAY_MS = 86400000;
 
 const ROOMS = [
-  { room_no: 'G001', floor_no: 0, block: 'CV Raman Bhavan', capacity: 20, room_type: 'classroom' },
-  { room_no: 'A101', floor_no: 1, block: 'Bill Gates Bhavan', capacity: 30, room_type: 'classroom' },
-  { room_no: 'A102', floor_no: 1, block: 'Bill Gates Bhavan', capacity: 30, room_type: 'classroom' },
-  { room_no: 'L201', floor_no: 2, block: 'Vishveshwaraya Bhavan', capacity: 24, room_type: 'lab' },
-  { room_no: 'DH1', floor_no: 2, block: 'Vishveshwaraya Bhavan', capacity: 40, room_type: 'drawinghall' },
+  { room_no: 'G001', floor_no: 0, block: 'Oak Block', capacity: 20, room_type: 'classroom' },
+  { room_no: 'A101', floor_no: 1, block: 'Maple Block', capacity: 30, room_type: 'classroom' },
+  { room_no: 'A102', floor_no: 1, block: 'Maple Block', capacity: 30, room_type: 'classroom' },
+  { room_no: 'L201', floor_no: 2, block: 'Cedar Block', capacity: 24, room_type: 'lab' },
+  { room_no: 'DH1', floor_no: 2, block: 'Cedar Block', capacity: 40, room_type: 'drawinghall' },
 ];
 
 const FACULTY = {
@@ -42,21 +43,21 @@ const SESSIONS = [
   {
     day: 0, time: 'FN', invigilators: ['FAC001', 'FAC002'],
     exams: [
-      { subject: 'Operating Systems', subjectCode: 'CS301', department: 'CSE', regNos: ['22A91A0501-0505', '22A91A0531-0543'] },
-      { subject: 'Signals and Systems', subjectCode: 'EC301', department: 'ECE', regNos: ['22A91A0401-0416'] },
+      { subject: 'Operating Systems', subjectCode: 'CS301', department: 'CSE', regNos: ['CS24001-005', 'CS24031-043'] },
+      { subject: 'Signals and Systems', subjectCode: 'EC301', department: 'ECE', regNos: ['EC24001-016'] },
     ],
   },
   {
     day: 0, time: 'AN', invigilators: ['FAC001'],
-    exams: [{ subject: 'Database Systems', subjectCode: 'CS302', department: 'CSE', regNos: ['22A91A0510-0512', '22A91A0544-0552'] }],
+    exams: [{ subject: 'Database Systems', subjectCode: 'CS302', department: 'CSE', regNos: ['CS24010-012', 'CS24044-052'] }],
   },
   {
     day: 1, time: 'FN', invigilators: ['FAC001'],
-    exams: [{ subject: 'Computer Networks', subjectCode: 'CS303', department: 'CSE', regNos: ['22A91A0520-0521', '22A91A0553-0560'] }],
+    exams: [{ subject: 'Computer Networks', subjectCode: 'CS303', department: 'CSE', regNos: ['CS24001-005', 'CS24020-021', 'CS24053-060'] }],
   },
   {
     day: 2, time: 'FN', invigilators: ['FAC002'],
-    exams: [{ subject: 'Digital Electronics', subjectCode: 'EC302', department: 'ECE', regNos: ['22A91A0417-0426'] }],
+    exams: [{ subject: 'Digital Electronics', subjectCode: 'EC302', department: 'ECE', regNos: ['EC24017-026'] }],
   },
 ];
 
@@ -65,16 +66,25 @@ const SESSIONS = [
 export const DEMO_ADMIN_ID = 'demo-admin';
 const LOGINS = {
   admin: [[DEMO_ADMIN_ID, 'Demo Admin']],
-  student: [['22A91A0501', 'Aarav Sharma'], ['22A91A0510', 'Arjun Das']],
+  student: [['CS24001', 'Aarav Sharma'], ['CS24010', 'Arjun Das']],
   invigilator: ['FAC001', 'FAC002', 'FAC003', 'LAB001'].map((id) => [id, FACULTY[id].facultyName]),
 };
 
+// Attendance shown in today's sessions. Everyone else is present, except the demo
+// students: they stay unmarked, so their hall ticket can still be scanned.
+const ABSENT = new Set(['cs24003', 'ec24008', 'cs24011']);
+const MALPRACTICE = {
+  cs24035: 'Mobile phone found during the exam',
+  cs24047: 'Written notes found on the desk',
+};
+const NOT_MARKED = new Set(LOGINS.student.map(([regNo]) => regNo.toLowerCase()));
+
 // Names for the register numbers; the first ones match samples/students.xlsx.
 const NAMED = {
-  '22a91a0501': 'Aarav Sharma', '22a91a0502': 'Priya Nair', '22a91a0503': 'Rohan Verma',
-  '22a91a0504': 'Sneha Reddy', '22a91a0505': 'Kiran Rao', '22a91a0510': 'Arjun Das',
-  '22a91a0511': 'Meera Pillai', '22a91a0512': 'Vikram Singh', '22a91a0520': 'Anjali Menon',
-  '22a91a0521': 'Rahul Gupta',
+  cs24001: 'Aarav Sharma', cs24002: 'Priya Nair', cs24003: 'Rohan Verma',
+  cs24004: 'Sneha Reddy', cs24005: 'Kiran Rao', cs24010: 'Arjun Das',
+  cs24011: 'Meera Pillai', cs24012: 'Vikram Singh', cs24020: 'Anjali Menon',
+  cs24021: 'Rahul Gupta',
 };
 const FIRST = ['Aditi', 'Rahul', 'Kavya', 'Nikhil', 'Divya', 'Sai', 'Harini', 'Varun', 'Pooja', 'Karthik',
   'Lakshmi', 'Manoj', 'Swathi', 'Teja', 'Ananya', 'Ravi', 'Bhavana', 'Suresh', 'Keerthi', 'Ajay'];
@@ -92,14 +102,11 @@ const expand = (range) => {
 };
 const nameFor = (regNo) => {
   if (NAMED[regNo]) return NAMED[regNo];
-  const n = Number(regNo.slice(-3)) + (regNo.includes('a04') ? 7 : 0);
-  return `${FIRST[n % FIRST.length]} ${LAST[Math.floor(n / FIRST.length) % LAST.length]}`;
+  // The offset gives the two demo departments different names for the same number.
+  const n = Number(regNo.slice(-3)) + (regNo.startsWith('ec') ? 67 : 0);
+  return `${FIRST[n % FIRST.length]} ${LAST[(n * 3 + Math.floor(n / FIRST.length)) % LAST.length]}`;
 };
 
-/** Today's date (yyyy-mm-dd) in the given time zone. */
-export function todayIn(timeZone = 'Asia/Kolkata') {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
 
 export const DEMO_SUBJECT_CODES = SESSIONS.flatMap((s) => s.exams.map((e) => e.subjectCode));
 
@@ -120,6 +127,7 @@ export async function refreshDemoData(today) {
     SeatAllocation.deleteMany({ exam: { $in: oldIds } }),
     FacultyAllocation.deleteMany({ exam: { $in: oldIds } }),
     Attendance.deleteMany({ exam: { $in: oldIds } }),
+    Registration.deleteMany({ exam: { $in: oldIds } }),
     ExamAlert.deleteMany({ exam: { $in: oldIds } }),
   ]);
   if (oldExams.length) {
@@ -143,6 +151,7 @@ export async function refreshDemoData(today) {
   for (const session of SESSIONS) {
     const date = dateOf(session.day);
     const groups = [];
+    const regNoOf = new Map();
     for (const e of session.exams) {
       const exam = await ExamSchedule.create({
         date, time: session.time, subject: e.subject, subjectCode: e.subjectCode,
@@ -155,13 +164,15 @@ export async function refreshDemoData(today) {
           update: {
             $set: {
               name: nameFor(regNo), department: e.department, semester: '5', email: `${regNo}@example.com`,
-              examDate: date, subject: e.subject, subjectCode: e.subjectCode, type: 'regular', isActive: true,
+              isActive: true,
             },
           },
           upsert: true,
         },
       })));
       const students = await Student.find({ regNo: { $in: regNos } }, '_id regNo').sort({ regNo: 1 }).lean();
+      await Registration.insertMany(students.map((s) => ({ student: s._id, exam: exam._id })));
+      students.forEach((s) => regNoOf.set(String(s._id), s.regNo));
       studentCount += students.length;
       groups.push({ key: String(exam._id), exam, students: students.map((s) => s._id) });
     }
@@ -196,6 +207,20 @@ export async function refreshDemoData(today) {
     });
     await FacultyAllocation.insertMany(duties);
     dutyCount += duties.length;
+
+    if (session.day === 0) {
+      const dutyIn = new Map(duties.map((d) => [d.room, d]));
+      await Attendance.insertMany(seats.flatMap((s) => {
+        const regNo = regNoOf.get(String(s.student));
+        if (NOT_MARKED.has(regNo)) return [];
+        const { facultyId, facultyName } = dutyIn.get(String(s.room));
+        return [{
+          student: s.student, exam: s.group, room: s.room, invigilator: { facultyId, facultyName },
+          status: ABSENT.has(regNo) ? 'absent' : 'present', examDate: date, examTime: session.time,
+          ...(MALPRACTICE[regNo] && { malpractice: { reported: true, description: MALPRACTICE[regNo], reportedAt: new Date() } }),
+        }];
+      }));
+    }
   }
 
   // 4. Demo logins, password reset each time.
@@ -208,7 +233,7 @@ export async function refreshDemoData(today) {
     await Model.bulkWrite(list.map(([userId, name]) => ({
       updateOne: {
         filter: { userId },
-        update: { $set: { userId, name, role, password: hashed, demo: true, readOnly: true } },
+        update: { $set: { userId, name, role, password: hashed, demo: true, readOnly: true, mustChangePassword: false } },
         upsert: true,
       },
     })));

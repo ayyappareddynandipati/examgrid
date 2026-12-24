@@ -12,6 +12,11 @@ export const getAllFacultyAllocations = async (req, res) => {
     if (req.query.examId) {
       filter.exam = req.query.examId;
     }
+    if (req.query.facultyId) {
+      filter.facultyId = String(req.query.facultyId);
+    }
+    // An invigilator only ever gets their own duties.
+    if (req.user.role !== 'admin') filter.facultyId = String(req.user.userId);
 
     const allocations = await FacultyAllocation.find(filter)
       .populate('exam')
@@ -31,7 +36,8 @@ export const getFacultyAllocationById = async (req, res) => {
       .populate('exam')
       .populate('room');
 
-    if (!allocation) {
+    const mayRead = req.user.role === 'admin' || allocation?.facultyId === String(req.user.userId);
+    if (!allocation || !mayRead) {
       return res.status(404).json({ message: 'Faculty allocation not found' });
     }
 
@@ -44,17 +50,16 @@ export const getFacultyAllocationById = async (req, res) => {
 
 export const createFacultyAllocation = async (req, res) => {
   try {
-    console.log('Creating faculty allocation with data:', req.body);
     
     const { facultyName, facultyId, role, exam,email, room, designation } = req.body;
     
     if (!facultyName || !facultyId || !role || !exam || !room|| !email) {
       return res.status(400).json({ 
-        message: 'Missing required fields: facultyName, facultyId, role, exam, room' 
+        message: 'Missing required fields: facultyName, facultyId, email, role, exam, room'
       });
     }
 
-   
+
     const existingAllocation = await FacultyAllocation.findOne({
       facultyId: facultyId,
       exam: exam
@@ -82,7 +87,6 @@ export const createFacultyAllocation = async (req, res) => {
       .populate('exam')
       .populate('room');
       
-    console.log('Successfully created allocation:', populated);
     res.status(201).json(populated);
   } catch (error) {
     console.error('Error creating faculty allocation:', error);
@@ -135,7 +139,6 @@ export const deleteFacultyAllocation = async (req, res) => {
 export const bulkCreateFacultyAllocations = async (req, res) => {
   try {
     const allocations = req.body;
-    console.log('Bulk creating allocations:', allocations);
 
     if (!Array.isArray(allocations) || allocations.length === 0) {
       return res.status(400).json({ message: 'Input must be a non-empty array' });

@@ -80,7 +80,7 @@ const InvigilatorHelp = ({ date, time, currentRoomId, roomChange, currentRoomNo,
           <LifeBuoy className="h-4 w-4 text-[#4b5565]" strokeWidth={1.5} />
           <h2 className="text-base font-medium text-[#111827]">Need help from the exam cell?</h2>
         </div>
-        <p className="text-xs text-[#6b7487] mb-4">One tap sends your room number to the exam cell straight away.</p>
+        <p className="text-xs text-[#5b6476] mb-4">One tap sends your room number to the exam cell straight away.</p>
 
         <input
           type="text"
@@ -114,7 +114,7 @@ const InvigilatorHelp = ({ date, time, currentRoomId, roomChange, currentRoomNo,
               <li key={a._id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                 <div className="min-w-0">
                   <p className="text-[#111827]">{alertLabel(a.type)}</p>
-                  <p className="text-xs text-[#6b7487] truncate">
+                  <p className="text-xs text-[#5b6476] truncate">
                     {timeAgo(a.createdAt)}{a.note ? ` · ${a.note}` : ''}
                   </p>
                 </div>

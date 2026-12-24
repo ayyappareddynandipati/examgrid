@@ -49,23 +49,23 @@ const MixedSeatingPanel = ({ exam, otherExams, roomType, onDone }) => {
   };
 
   return (
-    <div className="p-4 bg-indigo-50 rounded-lg border-l-4 border-indigo-500">
+    <div className="p-4 bg-[#f5f7fa] rounded-lg border border-gray-900/8">
       <div className="flex items-center gap-2 mb-1">
-        <Shuffle className="h-5 w-5 text-indigo-700" />
-        <h4 className="font-semibold text-indigo-900">Mixed seating (stops copying)</h4>
+        <Shuffle className="h-5 w-5 text-[#1e3a8a]" />
+        <h4 className="font-semibold text-[#111827]">Mixed seating (stops copying)</h4>
       </div>
-      <p className="text-sm text-indigo-800 mb-3">
+      <p className="text-sm text-[#4b5565] mb-3">
         Seat {exam.subjectCode} together with other papers in this session. Students are alternated so that nobody
         sits beside or behind someone writing the same paper. Spare seats are left empty where that helps.
       </p>
 
       <fieldset className="mb-3">
-        <legend className="text-xs font-medium text-indigo-900 mb-1.5">Mix with</legend>
+        <legend className="text-xs font-medium text-[#4b5565] mb-1.5">Mix with</legend>
         <div className="flex flex-wrap gap-2">
           {otherExams.map((e) => {
             const id = String(e.id);
             return (
-              <label key={id} className="inline-flex items-center gap-2 text-sm bg-white border border-indigo-200 rounded-lg px-3 py-1.5 cursor-pointer">
+              <label key={id} className="inline-flex items-center gap-2 text-sm bg-white border border-gray-900/12 rounded-lg px-3 py-1.5 cursor-pointer">
                 <input type="checkbox" checked={chosen.has(id)} onChange={() => toggle(id)} />
                 {e.subject} ({e.subjectCode}) · {e.department} Sem {e.semester}
               </label>
@@ -78,7 +78,7 @@ const MixedSeatingPanel = ({ exam, otherExams, roomType, onDone }) => {
         type="button"
         onClick={run}
         disabled={running || chosen.size === 0}
-        className="px-5 py-2 bg-indigo-700 text-white rounded-lg hover:bg-indigo-800 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+        className="btn btn-primary"
       >
         {running ? 'Seating…' : `Seat ${chosen.size + 1} papers together in ${ROOM_TYPE_LABEL[roomType] ?? roomType}`}
       </button>
@@ -90,8 +90,8 @@ const MixedSeatingPanel = ({ exam, otherExams, roomType, onDone }) => {
           </p>
           <ul className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
             {result.rooms.map((r) => (
-              <li key={r.room_no} className="bg-white rounded-lg border border-indigo-200 px-3 py-2">
-                <span className="font-mono font-semibold">{r.room_no}</span>
+              <li key={r.room_no} className="bg-white rounded-lg border border-gray-900/12 px-3 py-2">
+                <span className="font-mono-tabular font-semibold">{r.room_no}</span>
                 <span className="text-gray-600"> · {r.block} · {r.students}/{r.capacity} seats</span>
                 <span className="block text-gray-700">
                   {r.papers.map((p) => `${p.subjectCode} × ${p.count}`).join(', ')}

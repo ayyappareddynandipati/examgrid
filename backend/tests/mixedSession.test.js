@@ -2,8 +2,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
+import { todayIn } from '../utils/dates.js';
 
-const DATE = '2026-12-21';
+const DATE = todayIn(); // invigilators can mark attendance only on the exam day
 let srv;
 const s = {};
 const call = (...a) => srv.call(...a);
@@ -14,7 +15,7 @@ const student = (regNo, code, subject) =>
 before(async () => {
   srv = await startServer();
   s.admin = await srv.login('admin', 'admin', 'admin');
-  await call('POST', '/api/auth/add', { token: s.admin, body: { role: 'invigilator', userId: 'FAC001', name: 'Dr. One', password: 'p1' } });
+  await srv.addUser('invigilator', 'FAC001', 'Dr. One', 'p1');
   await call('POST', '/api/rooms/bulk', {
     token: s.admin,
     body: [
@@ -33,9 +34,9 @@ before(async () => {
   s.cn = await exam('CN', 'CS303', 'AN');
 
   const list = [];
-  for (let i = 1; i <= 10; i++) list.push(student(`22A91A01${String(i).padStart(2, '0')}`, 'CS301', 'OS'));
-  for (let i = 1; i <= 10; i++) list.push(student(`22A91A02${String(i).padStart(2, '0')}`, 'CS302', 'DB'));
-  list.push(student('22A91A0301', 'CS303', 'CN'));
+  for (let i = 1; i <= 10; i++) list.push(student(`CS241${String(i).padStart(2, '0')}`, 'CS301', 'OS'));
+  for (let i = 1; i <= 10; i++) list.push(student(`CS242${String(i).padStart(2, '0')}`, 'CS302', 'DB'));
+  list.push(student('CS24301', 'CS303', 'CN'));
   await call('POST', '/api/students/bulk', { token: s.admin, body: list });
 });
 
@@ -127,8 +128,10 @@ test('the live board shows one room with both papers', async () => {
 });
 
 test('uneven papers spread into a second room rather than sit same-paper students together', async () => {
-  // Re-uploading a student updates their record: 22A91A0101 moves from OS to DB (9 OS, 11 DB).
-  await call('POST', '/api/students/bulk', { token: s.admin, body: [student('22A91A0101', 'CS302', 'DB')] });
+  // CS24101 moves from OS to DB (9 OS, 11 DB).
+  const osList = (await call('GET', `/api/registrations?examId=${s.os}`, { token: s.admin })).data;
+  await call('DELETE', `/api/registrations/${osList.find((r) => r.student.regNo === 'cs24101')._id}`, { token: s.admin });
+  await call('POST', '/api/students/bulk', { token: s.admin, body: [student('CS24101', 'CS302', 'DB')] });
   const r = await call('POST', '/api/allocate-session', { token: s.admin, body: { examIds: [s.os, s.db], roomType: 'classroom' } });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   assert.equal(r.data.stats.students, 20);

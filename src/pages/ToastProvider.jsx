@@ -123,7 +123,7 @@ export const ToastProvider = ({ children }) => {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed top-6 right-6 z-[9999] flex flex-col gap-4 max-w-sm w-full">
+      <div className="fixed bottom-4 inset-x-4 sm:left-auto sm:bottom-6 sm:right-6 sm:w-96 z-[9999] flex flex-col gap-4">
         {toasts.map(({ id, text, type, visible, duration }) => (
           <div
             key={id}

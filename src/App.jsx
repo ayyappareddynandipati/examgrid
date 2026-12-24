@@ -4,11 +4,12 @@ import { Loader2 } from 'lucide-react';
 
 import Login from './components/Login';
 import Landing from './pages/Landing';
+import { loadDashboard } from './utils/dashboards';
 
 const ChangePassword = lazy(() => import('./components/ChangePassword'));
-const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
-const InvigilatorDashboard = lazy(() => import('./pages/InvigilatorDashboard'));
+const StudentDashboard = lazy(loadDashboard.student);
+const AdminDashboard = lazy(loadDashboard.admin);
+const InvigilatorDashboard = lazy(loadDashboard.invigilator);
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 function App() {
@@ -24,7 +25,7 @@ function App() {
 
   const ProtectedRoute = ({ roleRequired, children }) => {
     if (!user) return <Navigate to="/login" replace />;
-    if (roleRequired && user.role !== roleRequired) return <Navigate to="/login" replace />;
+    if (roleRequired && user.role !== roleRequired) return <Navigate to={`/dashboard/${user.role}`} replace />;
     return children;
   };
 
@@ -54,7 +55,7 @@ function App() {
             path="/dashboard/admin/*"
             element={
               <ProtectedRoute roleRequired="admin">
-                <AdminDashboard logout={logout} />
+                <AdminDashboard logout={logout} onLogin={handleLogin} />
               </ProtectedRoute>
             }
           />
@@ -62,7 +63,7 @@ function App() {
             path="/dashboard/student"
             element={
               <ProtectedRoute roleRequired="student">
-                <StudentDashboard logout={logout} />
+                <StudentDashboard logout={logout} onLogin={handleLogin} />
               </ProtectedRoute>
             }
           />
@@ -70,7 +71,7 @@ function App() {
             path="/dashboard/invigilator"
             element={
               <ProtectedRoute roleRequired="invigilator">
-                <InvigilatorDashboard logout={logout} />
+                <InvigilatorDashboard logout={logout} onLogin={handleLogin} />
               </ProtectedRoute>
             }
           />

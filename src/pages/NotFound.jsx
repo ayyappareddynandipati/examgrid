@@ -28,7 +28,7 @@ const NotFound = () => {
             <AppLogo size={36} />
             <div className="leading-tight">
               <div className="font-bold text-lg">{APP_NAME}</div>
-              <div className="hidden sm:block text-xs text-gray-500">{ORG_SUBTITLE}</div>
+              <div className="hidden sm:block text-xs text-gray-600">{ORG_SUBTITLE}</div>
             </div>
           </Link>
         </div>

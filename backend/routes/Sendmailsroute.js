@@ -32,11 +32,15 @@ const sendMail = async (to, subject, html) => {
 const emailOff = (req, res, next) =>
   EMAIL_ENABLED ? next() : res.status(503).json({ message: EMAIL_OFF_MESSAGE });
 
+// Optional: colleges that give every student an address like <register number>@domain.
+const STUDENT_EMAIL_DOMAIN = process.env.STUDENT_EMAIL_DOMAIN || '';
+const EXAM_CELL_EMAIL = process.env.EXAM_CELL_EMAIL || 'examcell@example.com';
+
 // Helper to get emails (personal + college)
 const getEmailsFromStudent = (student) => {
   const list = [];
   if (student?.email) list.push(student.email);
-  if (student?.regNo) list.push(`${student.regNo}@aec.edu.in`);
+  if (student?.regNo && STUDENT_EMAIL_DOMAIN) list.push(`${student.regNo}@${STUDENT_EMAIL_DOMAIN}`);
   return list;
 };
 
@@ -71,7 +75,7 @@ const absenteeTemplate = (name, date, time) => `
       </p>
 
       <div style="margin-top: 28px; text-align: center;">
-        <a href="mailto:examcell@aec.edu.in" style="
+        <a href="mailto:${EXAM_CELL_EMAIL}" style="
           background-color: #0066cc;
           color: white;
           text-decoration: none;
@@ -86,7 +90,7 @@ const absenteeTemplate = (name, date, time) => `
     <hr style="margin: 40px 0; border: none; border-top: 1px solid #eaeaea;" />
 
     <footer style="font-size: 12px; color: #888; text-align: center;">
-      This is an automated message from the AEC Examination Cell. Please do not reply to this email.
+      This is an automated message from the Examination Cell. Please do not reply to this email.
     </footer>
   </div>
 `;
@@ -118,7 +122,7 @@ const malpracticeTemplate = (name, date, time, reason) => `
       </p>
 
       <div style="margin-top: 28px; text-align: center;">
-        <a href="mailto:examcell@aec.edu.in" style="
+        <a href="mailto:${EXAM_CELL_EMAIL}" style="
           background-color: #c0392b;
           color: white;
           text-decoration: none;
@@ -133,7 +137,7 @@ const malpracticeTemplate = (name, date, time, reason) => `
     <hr style="margin: 40px 0; border: none; border-top: 1px solid #f5cfcf;" />
 
     <footer style="font-size: 12px; color: #aa4a4a; text-align: center;">
-      This is a confidential notice issued by the AEC Examination Cell.
+      This is a confidential notice issued by the Examination Cell.
     </footer>
   </div>
 `;

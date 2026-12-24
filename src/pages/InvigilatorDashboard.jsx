@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import DemoBanner from '../components/DemoBanner';
 import usePageTitle from '../hooks/usePageTitle';
 import { parse, format } from 'date-fns';
@@ -28,17 +28,39 @@ import {
   Star,
   ChevronRight,
   Bell,
-  Activity
+  Activity,
+  QrCode
 } from 'lucide-react';
 import axios from 'axios';
 import InvigilatorHelp from '../components/InvigilatorHelp';
-import { todayISO } from '../utils/examDay';
+import TicketScanner from '../components/TicketScanner';
+import { Form, Field } from '../components/Form';
+import { seatChart } from '../utils/seatChart';
+import { pickExam, todayISO } from '../utils/examDay';
+import { demoSession } from '../utils/demoSession';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider'; 
 
+const STATUS_LABEL = { present: 'Present', absent: 'Absent', not_marked: 'Not marked' };
+const summarise = (students) => {
+  const count = (status) => students.filter((s) => s.attendance.status === status).length;
+  return {
+    totalStudents: students.length,
+    presentCount: count('present'),
+    absentCount: count('absent'),
+    notMarkedCount: count('not_marked'),
+    malpracticeCount: students.filter((s) => s.attendance.malpractice?.reported).length,
+  };
+};
+const withStudent = (data, studentId, attendance) => {
+  const students = data.students.map((s) =>
+    s.student._id === studentId ? { ...s, attendance: { ...s.attendance, ...attendance } } : s);
+  return { ...data, students, summary: summarise(students) };
+};
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const InvigilatorDashboard = ({ logout: propLogout }) => {
+const InvigilatorDashboard = ({ logout: propLogout, onLogin }) => {
   usePageTitle('Invigilator Dashboard');
   const [invigilatorData, setInvigilatorData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -49,9 +71,11 @@ const InvigilatorDashboard = ({ logout: propLogout }) => {
   const [malpracticeModal, setMalpracticeModal] = useState({ show: false, student: null });
   const [malpracticeDescription, setMalpracticeDescription] = useState('');
   const [saving, setSaving] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
   const [upcomingExams, setUpcomingExams] = useState([]);
   const [facultyStats, setFacultyStats] = useState({});
   const [recentActivity, setRecentActivity] = useState([]);
+  const firstLoad = useRef(true);
 const {showToast} = useToast();
   const authSession = JSON.parse(sessionStorage.getItem('authSession') || '{}');
   const { userId: facultyId, name: facultyName } = authSession;
@@ -109,11 +133,13 @@ const {showToast} = useToast();
   }, [formatDateForComparison]);
 
   const fetchInvigilatorData = useCallback(async () => {
+    const opening = firstLoad.current;
+    firstLoad.current = false;
+    let moving = false;
     try {
       setLoading(true);
       setError(null);
       
-      console.log('Fetching data for:', { facultyId, selectedDate, selectedTime });
       
       const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/attendance/invigilator/${facultyId}`, {
         params: {
@@ -132,37 +158,47 @@ const {showToast} = useToast();
         }
       }
       
-      console.log('API Response:', response.data);
       setInvigilatorData(response.data);
       setAttendanceChanges({});
     } catch (error) {
+      // A demo visitor whose clock has no duty now is moved to the nearest one.
+      if (opening && error.response?.status === 404 && demoSession()) {
+        const duties = await axios
+          .get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`, { params: { facultyId } })
+          .then((res) => res.data, () => []);
+        const exam = pickExam(duties.map((duty) => duty.exam));
+        if (exam && (exam.date.slice(0, 10) !== selectedDate || exam.time !== selectedTime)) {
+          moving = true;
+          setSelectedDate(exam.date.slice(0, 10));
+          setSelectedTime(exam.time);
+          return;
+        }
+      }
       // 404 just means no duty in this session; the page shows that message.
       if (error.response?.status !== 404) console.error('Error fetching invigilator data:', error);
       setError(error.response?.data?.message || error.message || 'Error fetching data');
       setInvigilatorData(null);
     } finally {
-      setLoading(false);
+      if (!moving) setLoading(false);
     }
   }, [facultyId, selectedDate, selectedTime, formatDateForComparison, isSameDate]);
 
-  const fetchUpcomingExams = useCallback(async () => {
+  // The upcoming list and the figures come from the same duty list, so it is loaded once.
+  const fetchDutySummary = useCallback(async () => {
     try {
-      const [allocationsRes] = await Promise.all([
-        axios.get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`)
+      const [allocationsRes, attendanceRes] = await Promise.all([
+        axios.get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`, { params: { facultyId } }),
+        axios.get(`${import.meta.env.VITE_API_URL}/api/attendance/report/${facultyId}`)
       ]);
+      const facultyAllocations = allocationsRes.data;
 
-      const facultyAllocations = allocationsRes.data.filter(allocation => 
-        allocation.facultyId === facultyId
-      );
-
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
       
       const upcoming = facultyAllocations
         .filter(allocation => {
           const examDate = parseDate(allocation.exam.date);
-          return examDate && examDate >= today;
+          return examDate && examDate >= startOfToday;
         })
         .sort((a, b) => {
           const dateA = parseDate(a.exam.date);
@@ -172,22 +208,7 @@ const {showToast} = useToast();
         .slice(0, 5);
       
       setUpcomingExams(upcoming);
-    } catch (error) {
-      console.error('Error fetching upcoming exams:', error);
-    }
-  }, [facultyId, parseDate]);
 
-  const fetchFacultyStats = useCallback(async () => {
-    try {
-      const [allocationsRes, attendanceRes] = await Promise.all([
-        axios.get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/attendance/report/${facultyId}`)
-      ]);
-      
-      const facultyAllocations = allocationsRes.data.filter(allocation => 
-        allocation.facultyId === facultyId
-      );
-      
       const today = new Date();
       const thisMonth = new Date(today.getFullYear(), today.getMonth(), 1);
       
@@ -205,7 +226,7 @@ const {showToast} = useToast();
         totalStudentsSupervised: attendanceRes.data.length,
         averageAttendance: attendanceRes.data.length > 0 
           ? Math.round((attendanceRes.data.filter(record => record.status === 'present').length / attendanceRes.data.length) * 100)
-          : 0
+          : null
       };
       
       setFacultyStats(stats);
@@ -219,20 +240,19 @@ const {showToast} = useToast();
       
       setRecentActivity(activities);
     } catch (error) {
-      console.error('Error fetching faculty stats:', error);
+      console.error('Error fetching duty summary:', error);
     }
-  }, [facultyId]);
+  }, [facultyId, parseDate]);
 
   useEffect(() => {
     if (facultyId) {
       fetchInvigilatorData();
-      fetchUpcomingExams();
-      fetchFacultyStats();
+      fetchDutySummary();
     } else {
       setError('Faculty ID not found in session. Please login again.');
       setLoading(false);
     }
-  }, [facultyId, fetchInvigilatorData, fetchUpcomingExams, fetchFacultyStats]);
+  }, [facultyId, fetchInvigilatorData, fetchDutySummary]);
 
   const handleAttendanceChange = (studentId, status) => {
     setAttendanceChanges(prev => ({
@@ -248,45 +268,30 @@ const {showToast} = useToast();
   const papers = invigilatorData?.papers ?? [];
   const isMixedRoom = papers.length > 1;
 
-  const saveAttendance = async (studentId, status) => {
-    if (!invigilatorData) return;
+  // Resolves to true when saved. A scanned ticket names its own exam and room.
+  const saveAttendance = async (studentId, status, { examId, roomId } = {}) => {
+    if (!invigilatorData) return false;
     
     try {
       setSaving(true);
 
       await axios.post(`${import.meta.env.VITE_API_URL}/api/attendance/mark-attendance`, {
         studentId: studentId,
-        examId: examIdFor(studentId),
-        roomId: invigilatorData.roomInfo._id,
+        examId: examId ?? examIdFor(studentId),
+        roomId: roomId ?? invigilatorData.roomInfo._id,
         status: status,
         facultyId: facultyId,
         facultyName: facultyName
       });
 
-      setInvigilatorData(prev => ({
-        ...prev,
-        students: prev.students.map(student => 
-          student.student._id === studentId 
-            ? { ...student, attendance: { ...student.attendance, status } }
-            : student
-        ),
-        summary: {
-          ...prev.summary,
-          presentCount: prev.students.filter(s => 
-            s.student._id === studentId ? status === 'present' : s.attendance.status === 'present'
-          ).length,
-          absentCount: prev.students.filter(s => 
-            s.student._id === studentId ? status === 'absent' : s.attendance.status === 'absent'
-          ).length
-        }
-      }));
+      setInvigilatorData(prev => withStudent(prev, studentId, { status }));
 
       setAttendanceChanges(prev => {
         const newChanges = { ...prev };
         delete newChanges[studentId];
         return newChanges;
       });
-      
+      return true;
     } catch (error) {
       console.error('Error saving attendance:', error);
       // Not saved: show the seat's saved status again instead of the unsaved one.
@@ -296,8 +301,18 @@ const {showToast} = useToast();
         return newChanges;
       });
       showToast('Error saving attendance: ' + (error.response?.data?.message || error.message),'error');
+      return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  // For the usual routine: mark who is absent, then everyone left in one go.
+  const markRestPresent = async () => {
+    const rest = invigilatorData.students.filter((s) => s.attendance.status === 'not_marked');
+    if (!window.confirm(`Mark the remaining ${plural(rest.length, 'student', 'students')} as present?`)) return;
+    for (const { student } of rest) {
+      if (!(await saveAttendance(student._id, 'present'))) return; // the error is already shown
     }
   };
 
@@ -319,28 +334,13 @@ const {showToast} = useToast();
         facultyName: facultyName
       });
 
-      setInvigilatorData(prev => ({
-        ...prev,
-        students: prev.students.map(student => 
-          student.student._id === malpracticeModal.student._id 
-            ? { 
-                ...student, 
-                attendance: { 
-                  ...student.attendance, 
-                  malpractice: { 
-                    reported: true, 
-                    description: malpracticeDescription 
-                  } 
-                } 
-              }
-            : student
-        ),
-        summary: {
-          ...prev.summary,
-          malpracticeCount: prev.summary.malpracticeCount + 1
-        }
+      const reported = invigilatorData.students.find((s) => s.student._id === malpracticeModal.student._id);
+      setInvigilatorData(prev => withStudent(prev, malpracticeModal.student._id, {
+        // The server records an unmarked student as present: they were in the hall.
+        status: reported.attendance.status === 'not_marked' ? 'present' : reported.attendance.status,
+        malpractice: { reported: true, description: malpracticeDescription }
       }));
-      
+
       setMalpracticeModal({ show: false, student: null });
       setMalpracticeDescription('');
       showToast('Malpractice reported successfully','success');
@@ -366,14 +366,14 @@ const {showToast} = useToast();
       'Student Name': student.student.name,
       'Department': student.student.department,
       'Semester': student.student.semester,
-      'Attendance': student.attendance.status.toUpperCase(),
+      'Attendance': STATUS_LABEL[student.attendance.status].toUpperCase(),
       'Malpractice': student.attendance.malpractice?.reported ? 'YES' : 'NO',
       'Malpractice Description': student.attendance.malpractice?.description || '',
       'Subject': student.exam?.subject ?? invigilatorData.examInfo.subject,
       'Subject Code': student.exam?.subjectCode ?? invigilatorData.examInfo.subjectCode,
       'Room': invigilatorData.roomInfo.room_no,
       'Block': invigilatorData.roomInfo.block,
-      'Date': new Date(invigilatorData.examInfo.date).toLocaleDateString(),
+      'Date': new Date(invigilatorData.examInfo.date).toLocaleDateString('en-GB'),
       'Time': invigilatorData.examInfo.time,
       'Invigilator': facultyName,
       'Faculty ID': facultyId
@@ -391,25 +391,8 @@ const {showToast} = useToast();
   const renderSeatingArrangement = () => {
     if (!invigilatorData || !invigilatorData.students.length) return null;
     
-    const sortedStudents = [...invigilatorData.students].sort((a, b) => {
-        const letterA = a.seatNumber.match(/[A-Za-z]+/)[0];
-        const numA = parseInt(a.seatNumber.match(/\d+/)[0]);
-        const letterB = b.seatNumber.match(/[A-Za-z]+/)[0];
-        const numB = parseInt(b.seatNumber.match(/\d+/)[0]);
-        
-        if (letterA !== letterB) {
-            return letterA.localeCompare(letterB);
-        }
-        return numA - numB;
-    });
-    
-    const maxSeatsPerRow = 6;
-    const rows = [];
-    
-    for (let i = 0; i < sortedStudents.length; i += maxSeatsPerRow) {
-        rows.push(sortedStudents.slice(i, i + maxSeatsPerRow));
-    }
-    
+    const { rows, columns } = seatChart(invigilatorData.students);
+
     return (
       <div className="space-y-6">
         <div className="text-center mb-8">
@@ -419,9 +402,29 @@ const {showToast} = useToast();
           </div>
         </div>
         
+        {columns > 1 && (
+          <p className="xl:hidden text-xs text-[#4b5565] text-center">
+            Each line is one row of the room. Swipe the chart sideways to see every seat.
+          </p>
+        )}
+
+        {/* Each line is one real row of the room. Wide screens make the cards narrow
+            enough for ten seats; on smaller ones only this box scrolls sideways. */}
+        <div role="region" aria-label="Seat chart" className="overflow-x-auto pt-2 pb-3">
+          <div
+            className="mx-auto grid w-max gap-3 pr-2 [--seat:10.5rem] xl:w-full xl:gap-x-2 xl:justify-center-safe xl:[--seat:minmax(6.25rem,11rem)]"
+            style={{ gridTemplateColumns: `1.75rem repeat(${columns}, var(--seat))` }}
+          >
         {rows.map((row, rowIndex) => (
-          <div key={rowIndex} className="flex justify-center space-x-4 flex-wrap">
-            {row.map((studentData) => {
+          <React.Fragment key={row.label}>
+            <div
+              aria-hidden="true"
+              className="sticky left-0 z-10 w-7 flex items-center justify-center rounded-md bg-[#eceff4] text-sm font-semibold text-[#111827] pointer-events-none"
+              style={{ gridRow: rowIndex + 1, gridColumn: '1 / -1' }}
+            >
+              {row.label}
+            </div>
+            {row.seats.map((studentData) => {
               const student = studentData.student;
               const attendance = studentData.attendance;
               const hasMalpractice = attendance.malpractice?.reported;
@@ -431,67 +434,69 @@ const {showToast} = useToast();
               return (
                 <div
                   key={student._id}
-                  className={`relative p-4 rounded-xl border min-w-[164px] transition-colors duration-150 mb-3 ${
+                  data-seat={studentData.seatNumber}
+                  style={{ gridRow: rowIndex + 1, gridColumn: studentData.column + 1 }}
+                  className={`relative flex flex-col p-3 xl:p-2 rounded-xl border min-w-0 transition-colors duration-150 ${
                     hasMalpractice 
                       ? 'border-red-400 bg-red-50/70' 
                       : currentStatus === 'absent'
                       ? 'border-red-300 bg-red-50/40'
-                      : 'border-emerald-300 bg-emerald-50/40'
+                      : currentStatus === 'present'
+                      ? 'border-emerald-300 bg-emerald-50/40'
+                      : 'border-gray-300 bg-white'
                   } ${hasChanges ? 'ring-2 ring-[#1e3a8a]/30' : ''}`}
                 >
-                  <div className="font-mono-tabular text-xs font-medium text-[#111827] mb-2 text-center bg-white border border-gray-900/8 rounded-md py-1">
+                  <div className="font-mono-tabular text-xs max-xl:text-sm font-medium text-[#111827] mb-2 text-center bg-white border border-gray-900/8 rounded-md py-1">
                     {studentData.seatNumber}
                   </div>
                   
-                  <div className="font-mono-tabular text-xs font-medium text-[#111827] mb-0.5 text-center">
+                  <div className="font-mono-tabular text-xs max-xl:text-sm font-medium text-[#111827] mb-0.5 text-center">
                     {student.regNo}
                   </div>
-                  <div className="text-xs text-[#4b5565] mb-3 line-clamp-2 text-center">
+                  <div className="text-xs max-xl:text-sm text-[#4b5565] mb-3 line-clamp-4 wrap-anywhere text-center">
                     {student.name}
                   </div>
+                  {/* Always shown, so the buttons do not move under the finger after a tap. */}
+                  <div className="text-xs font-medium text-[#4b5565] text-center -mt-2 mb-3">{STATUS_LABEL[currentStatus]}</div>
                   {isMixedRoom && studentData.exam && (
-                    <div className="font-mono-tabular text-[11px] text-center -mt-2 mb-3 text-[#1e3a8a]">
+                    <div className="font-mono-tabular text-xs text-center -mt-2 mb-3 text-[#1e3a8a]">
                       {studentData.exam.subjectCode}
                     </div>
                   )}
                   
-                  <div className="flex items-center justify-center space-x-2">
-                    <label className="flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={currentStatus === 'absent'}
-                        onChange={(e) => {
-                          const newStatus = e.target.checked ? 'absent' : 'present';
-                          handleAttendanceChange(student._id, newStatus);
-                          saveAttendance(student._id, newStatus);
+                  <div className="mt-auto grid grid-cols-[repeat(auto-fit,minmax(3.5rem,1fr))] gap-1.5" role="group" aria-label={`Attendance for ${student.name}, seat ${studentData.seatNumber}`}>
+                    {['present', 'absent'].map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        aria-pressed={currentStatus === status}
+                        onClick={() => {
+                          handleAttendanceChange(student._id, status);
+                          saveAttendance(student._id, status);
                         }}
-                        className="sr-only"
-                      />
-                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all duration-200 ${
-                        currentStatus === 'absent' 
-                          ? 'bg-red-500 border-red-500 shadow-lg' 
-                          : 'bg-green-500 border-green-500 shadow-lg'
-                      }`}>
-                        {currentStatus === 'absent' ? (
-                          <XCircle className="h-3 w-3 text-white" />
-                        ) : (
-                          <CheckCircle2 className="h-3 w-3 text-white" />
-                        )}
-                      </div>
-                    </label>
-                    
-                    <button
-                      onClick={() => setMalpracticeModal({ show: true, student })}
-                      className={`p-1.5 rounded-full transition-all duration-200 ${
-                        hasMalpractice 
-                          ? 'bg-red-500 text-white shadow-lg' 
-                          : 'bg-gray-200 text-gray-600 hover:bg-orange-200 hover:shadow-md'
-                      }`}
-                      title={hasMalpractice ? 'Malpractice Reported' : 'Report Malpractice'}
-                    >
-                      <AlertTriangle className="h-3 w-3" />
-                    </button>
+                        className={`h-9 max-xl:h-11 rounded-md border text-xs max-xl:text-[13px] font-medium transition-colors ${
+                          currentStatus !== status
+                            ? 'bg-white border-gray-900/15 text-[#111827] hover:bg-[#eceff4]'
+                            : status === 'present'
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : 'bg-red-600 border-red-600 text-white'
+                        }`}
+                      >
+                        {STATUS_LABEL[status]}
+                      </button>
+                    ))}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setMalpracticeModal({ show: true, student })}
+                    aria-label={`${hasMalpractice ? 'Malpractice reported' : 'Report malpractice'}: ${student.name}`}
+                    className={`mt-1.5 w-full h-8 max-xl:h-11 inline-flex items-center justify-center gap-1.5 rounded-md text-xs max-xl:text-[13px] font-medium transition-colors ${
+                      hasMalpractice ? 'bg-red-100 text-red-800' : 'text-[#4b5565] hover:bg-orange-100'
+                    }`}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    {hasMalpractice ? 'Reported' : 'Report'}
+                  </button>
                   
                   {hasMalpractice && (
                     <div className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1.5 shadow-lg">
@@ -501,8 +506,10 @@ const {showToast} = useToast();
                 </div>
               );
             })}
-          </div>
+          </React.Fragment>
         ))}
+          </div>
+        </div>
       </div>
     );
   };
@@ -518,11 +525,14 @@ const {showToast} = useToast();
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center p-6">
-        <div className="text-center bg-white p-8 rounded-xl border border-gray-900/8 max-w-sm w-full">
-          <RefreshCw className="h-6 w-6 animate-spin text-[#1e3a8a] mx-auto mb-3" strokeWidth={1.5} />
-          <p className="text-sm font-medium text-[#111827]">Loading invigilator duty</p>
-          <p className="text-xs text-[#6b7487] mt-1">Fetching room roster and attendance records</p>
+      <div className="min-h-screen bg-[#f5f7fa] flex flex-col p-4 sm:p-6 lg:p-8">
+        <DemoBanner onLogin={onLogin} />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center bg-white p-8 rounded-xl border border-gray-900/8 max-w-sm w-full">
+            <RefreshCw className="h-6 w-6 animate-spin text-[#1e3a8a] mx-auto mb-3" strokeWidth={1.5} />
+            <p className="text-sm font-medium text-[#111827]">Loading invigilator duty</p>
+            <p className="text-xs text-[#5b6476] mt-1">Fetching room roster and attendance records</p>
+          </div>
         </div>
       </div>
     );
@@ -530,61 +540,64 @@ const {showToast} = useToast();
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[#f5f7fa] flex items-center justify-center p-6">
-        <div className="text-center bg-white p-8 rounded-xl border border-gray-900/8 max-w-2xl w-full shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-          <XCircle className="h-8 w-8 text-red-600 mx-auto mb-3" strokeWidth={1.5} />
-          <h2 className="text-lg font-medium text-[#111827] mb-1">No assignment found</h2>
-          <p className="text-sm text-[#4b5565] mb-6">{error}</p>
+      <div className="min-h-screen bg-[#f5f7fa] flex flex-col p-4 sm:p-6 lg:p-8">
+        <DemoBanner onLogin={onLogin} />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center bg-white p-8 rounded-xl border border-gray-900/8 max-w-2xl w-full shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <XCircle className="h-8 w-8 text-red-600 mx-auto mb-3" strokeWidth={1.5} />
+            <h2 className="text-lg font-medium text-[#111827] mb-1">No assignment found</h2>
+            <p className="text-sm text-[#4b5565] mb-6">{error}</p>
           
-          <div className="bg-[#f5f7fa] rounded-lg p-4 mb-6 border border-gray-900/8 text-left">
-            <h3 className="text-xs font-medium text-[#4b5565] mb-3 flex items-center gap-1.5">
-              <Info className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
-              <span>Lookup criteria</span>
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
-              <div className="bg-white p-3 rounded-lg border border-gray-900/8">
-                <p className="text-xs text-[#6b7487]">Faculty ID</p>
-                <p className="font-mono-tabular font-medium text-[#111827] mt-0.5">{facultyId}</p>
+            <div className="bg-[#f5f7fa] rounded-lg p-4 mb-6 border border-gray-900/8 text-left">
+              <h3 className="text-xs font-medium text-[#4b5565] mb-3 flex items-center gap-1.5">
+                <Info className="h-4 w-4 text-[#5b6476]" strokeWidth={1.5} />
+                <span>Lookup criteria</span>
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                <div className="bg-white p-3 rounded-lg border border-gray-900/8">
+                  <p className="text-xs text-[#5b6476]">Faculty ID</p>
+                  <p className="font-mono-tabular font-medium text-[#111827] mt-0.5">{facultyId}</p>
+                </div>
+                {/* Editable, so an invigilator can look up another date or session. */}
+                <label className="bg-white p-3 rounded-lg border border-gray-900/8 block">
+                  <span className="text-xs text-[#5b6476]">Date</span>
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                    className="block w-full mt-0.5 font-mono-tabular font-medium text-[#111827] bg-transparent focus:outline-none"
+                  />
+                </label>
+                <label className="bg-white p-3 rounded-lg border border-gray-900/8 block">
+                  <span className="text-xs text-[#5b6476]">Session</span>
+                  <select
+                    value={selectedTime}
+                    onChange={(e) => setSelectedTime(e.target.value)}
+                    className="block w-full mt-0.5 font-mono-tabular font-medium text-[#111827] bg-transparent focus:outline-none"
+                  >
+                    <option value="FN">Forenoon (FN)</option>
+                    <option value="AN">Afternoon (AN)</option>
+                  </select>
+                </label>
               </div>
-              {/* Editable, so an invigilator can look up another date or session. */}
-              <label className="bg-white p-3 rounded-lg border border-gray-900/8 block">
-                <span className="text-xs text-[#6b7487]">Date</span>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                  className="block w-full mt-0.5 font-mono-tabular font-medium text-[#111827] bg-transparent focus:outline-none"
-                />
-              </label>
-              <label className="bg-white p-3 rounded-lg border border-gray-900/8 block">
-                <span className="text-xs text-[#6b7487]">Session</span>
-                <select
-                  value={selectedTime}
-                  onChange={(e) => setSelectedTime(e.target.value)}
-                  className="block w-full mt-0.5 font-mono-tabular font-medium text-[#111827] bg-transparent focus:outline-none"
-                >
-                  <option value="FN">Forenoon (FN)</option>
-                  <option value="AN">Afternoon (AN)</option>
-                </select>
-              </label>
             </div>
-          </div>
           
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <button
-              onClick={fetchInvigilatorData}
-              className="inline-flex items-center justify-center gap-2 h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
-            >
-              <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
-              <span>Retry</span>
-            </button>
-            <button
-              onClick={logout}
-              className="inline-flex items-center justify-center gap-2 h-9 px-4 bg-[#eceff4] text-[#111827] text-sm font-medium rounded-lg border border-gray-900/8 hover:bg-gray-200/70 transition-colors"
-            >
-              <XCircle className="h-4 w-4" strokeWidth={1.5} />
-              <span>Sign out</span>
-            </button>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <button
+                onClick={fetchInvigilatorData}
+                className="inline-flex items-center justify-center gap-2 h-9 px-4 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
+              >
+                <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
+                <span>Retry</span>
+              </button>
+              <button
+                onClick={logout}
+                className="inline-flex items-center justify-center gap-2 h-9 px-4 bg-[#eceff4] text-[#111827] text-sm font-medium rounded-lg border border-gray-900/8 hover:bg-gray-200/70 transition-colors"
+              >
+                <XCircle className="h-4 w-4" strokeWidth={1.5} />
+                <span>Sign out</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -592,8 +605,8 @@ const {showToast} = useToast();
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f7fa] p-6 lg:p-8">
-      <DemoBanner />
+    <div className="min-h-screen bg-[#f5f7fa] p-4 sm:p-6 lg:p-8">
+      <DemoBanner onLogin={onLogin} />
       <div className="max-w-[1440px] mx-auto space-y-6">
       <header className="bg-white rounded-xl border border-gray-900/8 p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-5">
@@ -601,7 +614,7 @@ const {showToast} = useToast();
             <h1 className="text-2xl font-medium tracking-[-0.015em] text-[#111827]">
               {facultyName || 'Invigilator portal'}
             </h1>
-            <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-[#6b7487]">
+            <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-[#5b6476]">
               <span className="font-mono-tabular px-2 py-0.5 rounded bg-[#eceff4] text-[#111827] border border-gray-900/8">
                 {facultyId}
               </span>
@@ -638,8 +651,9 @@ const {showToast} = useToast();
         
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-gray-900/8">
           <div>
-            <label className="block text-xs font-medium text-[#4b5565] mb-1.5">Exam date</label>
+            <label htmlFor="duty-date" className="block text-xs font-medium text-[#4b5565] mb-1.5">Exam date</label>
             <input
+              id="duty-date"
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
@@ -647,8 +661,9 @@ const {showToast} = useToast();
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#4b5565] mb-1.5">Session</label>
+            <label htmlFor="duty-session" className="block text-xs font-medium text-[#4b5565] mb-1.5">Session</label>
             <select
+              id="duty-session"
               value={selectedTime}
               onChange={(e) => setSelectedTime(e.target.value)}
               className="w-full h-10 px-3 border border-gray-900/15 rounded-lg text-sm text-[#111827] bg-white focus:outline-none focus:border-[#1e3a8a]"
@@ -662,25 +677,25 @@ const {showToast} = useToast();
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-          <p className="text-xs text-[#6b7487] mb-2">Assigned exams</p>
+          <p className="text-xs text-[#5b6476] mb-2">Assigned exams</p>
           <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{facultyStats.totalExamsAssigned || 0}</p>
           <p className="text-xs text-[#4b5565] mt-2">This semester</p>
         </div>
         
         <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-          <p className="text-xs text-[#6b7487] mb-2">Completed duties</p>
+          <p className="text-xs text-[#5b6476] mb-2">Completed duties</p>
           <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{facultyStats.completedExams || 0}</p>
           <p className="text-xs text-[#4b5565] mt-2">Sessions supervised</p>
         </div>
         
         <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-          <p className="text-xs text-[#6b7487] mb-2">Attendance rate</p>
-          <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{facultyStats.averageAttendance || 0}%</p>
+          <p className="text-xs text-[#5b6476] mb-2">Attendance rate</p>
+          <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{facultyStats.averageAttendance == null ? '—' : `${facultyStats.averageAttendance}%`}</p>
           <p className="text-xs text-[#4b5565] mt-2">Across supervised rooms</p>
         </div>
         
         <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-          <p className="text-xs text-[#6b7487] mb-2">Students supervised</p>
+          <p className="text-xs text-[#5b6476] mb-2">Students supervised</p>
           <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{facultyStats.totalStudentsSupervised || 0}</p>
           <p className="text-xs text-[#4b5565] mt-2">Recorded entries</p>
         </div>
@@ -690,7 +705,7 @@ const {showToast} = useToast();
         <div className="bg-white rounded-xl border border-gray-900/8 p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-medium text-[#111827]">Upcoming duties</h2>
-            <span className="font-mono-tabular text-xs text-[#6b7487]">
+            <span className="font-mono-tabular text-xs text-[#5b6476]">
               {upcomingExams.length} scheduled
             </span>
           </div>
@@ -704,19 +719,19 @@ const {showToast} = useToast();
                     <p className="text-xs text-[#4b5565] mt-0.5">
                       <span className="font-mono-tabular">{exam.exam.subjectCode}</span> · {exam.exam.department}
                     </p>
-                    <div className="flex flex-wrap items-center gap-4 mt-1.5 text-xs text-[#6b7487]">
+                    <div className="flex flex-wrap items-center gap-4 mt-1.5 text-xs text-[#5b6476]">
                       <span className="font-mono-tabular">{new Date(exam.exam.date).toLocaleDateString('en-GB')}</span>
                       <span className="font-mono-tabular">{exam.exam.time}</span>
                       <span className="font-mono-tabular">Room {exam.room.room_no}</span>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-[#6b7487] shrink-0" strokeWidth={1.5} />
+                  <ChevronRight className="h-4 w-4 text-[#5b6476] shrink-0" strokeWidth={1.5} />
                 </div>
               ))}
             </div>
           ) : (
             <div className="text-center py-8">
-              <Calendar className="h-7 w-7 text-[#6b7487] mx-auto mb-2" strokeWidth={1.5} />
+              <Calendar className="h-7 w-7 text-[#5b6476] mx-auto mb-2" strokeWidth={1.5} />
               <p className="text-sm text-[#4b5565]">No upcoming duties scheduled</p>
             </div>
           )}
@@ -725,7 +740,7 @@ const {showToast} = useToast();
         <div className="bg-white rounded-xl border border-gray-900/8 p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-medium text-[#111827]">Activity summary</h2>
-            <Bell className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+            <Bell className="h-4 w-4 text-[#5b6476]" strokeWidth={1.5} />
           </div>
           
           <div className="divide-y divide-gray-900/8">
@@ -747,25 +762,25 @@ const {showToast} = useToast();
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-              <p className="text-xs text-[#6b7487] mb-2">Assigned room</p>
+              <p className="text-xs text-[#5b6476] mb-2">Assigned room</p>
               <p className="font-mono-tabular text-[28px] leading-none font-medium text-[#111827]">{invigilatorData.roomInfo.room_no}</p>
               <p className="text-xs text-[#4b5565] mt-2">{invigilatorData.roomInfo.block} · Floor {invigilatorData.roomInfo.floor_no}</p>
             </div>
             
             <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-              <p className="text-xs text-[#6b7487] mb-2">Total students</p>
+              <p className="text-xs text-[#5b6476] mb-2">Total students</p>
               <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{invigilatorData.summary.totalStudents}</p>
               <p className="text-xs text-[#4b5565] mt-2">Allocated to this hall</p>
             </div>
             
             <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-              <p className="text-xs text-[#6b7487] mb-2">Present</p>
+              <p className="text-xs text-[#5b6476] mb-2">Present</p>
               <p className="text-[28px] leading-none font-medium text-emerald-700 tabular-nums">{invigilatorData.summary.presentCount}</p>
-              <p className="text-xs text-[#4b5565] mt-2 font-mono-tabular">{invigilatorData.summary.absentCount} absent</p>
+              <p className="text-xs text-[#4b5565] mt-2 font-mono-tabular">{invigilatorData.summary.absentCount} absent · {invigilatorData.summary.notMarkedCount} not marked</p>
             </div>
             
             <div className="bg-white rounded-xl p-5 border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
-              <p className="text-xs text-[#6b7487] mb-2">Malpractice</p>
+              <p className="text-xs text-[#5b6476] mb-2">Malpractice</p>
               <p className="text-[28px] leading-none font-medium text-red-700 tabular-nums">{invigilatorData.summary.malpracticeCount}</p>
               <p className="text-xs text-[#4b5565] mt-2">Incidents reported</p>
             </div>
@@ -784,23 +799,23 @@ const {showToast} = useToast();
             <h2 className="text-base font-medium text-[#111827] mb-4">Current exam session</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-[#f5f7fa] p-4 rounded-lg border border-gray-900/8">
-                <p className="text-xs text-[#6b7487]">{isMixedRoom ? 'Subjects (mixed room)' : 'Subject'}</p>
+                <p className="text-xs text-[#5b6476]">{isMixedRoom ? 'Subjects (mixed room)' : 'Subject'}</p>
                 <p className="text-sm font-medium text-[#111827] mt-1">
                   {isMixedRoom ? papers.map((p) => `${p.subject} (${p.count})`).join(', ') : invigilatorData.examInfo.subject}
                 </p>
               </div>
               <div className="bg-[#f5f7fa] p-4 rounded-lg border border-gray-900/8">
-                <p className="text-xs text-[#6b7487]">{isMixedRoom ? 'Subject codes' : 'Subject code'}</p>
+                <p className="text-xs text-[#5b6476]">{isMixedRoom ? 'Subject codes' : 'Subject code'}</p>
                 <p className="font-mono-tabular text-sm font-medium text-[#111827] mt-1">
                   {isMixedRoom ? papers.map((p) => p.subjectCode).join(', ') : invigilatorData.examInfo.subjectCode}
                 </p>
               </div>
               <div className="bg-[#f5f7fa] p-4 rounded-lg border border-gray-900/8">
-                <p className="text-xs text-[#6b7487]">Date</p>
+                <p className="text-xs text-[#5b6476]">Date</p>
                 <p className="font-mono-tabular text-sm font-medium text-[#111827] mt-1">{new Date(invigilatorData.examInfo.date).toLocaleDateString('en-GB')}</p>
               </div>
               <div className="bg-[#f5f7fa] p-4 rounded-lg border border-gray-900/8">
-                <p className="text-xs text-[#6b7487]">Session</p>
+                <p className="text-xs text-[#5b6476]">Session</p>
                 <p className="font-mono-tabular text-sm font-medium text-[#111827] mt-1">{invigilatorData.examInfo.time}</p>
               </div>
             </div>
@@ -810,12 +825,40 @@ const {showToast} = useToast();
             <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
               <div>
                 <h2 className="text-base font-medium text-[#111827]">Hall seating arrangement</h2>
-                <p className="text-xs text-[#6b7487] mt-0.5">Toggle attendance status or report an incident per seat</p>
+                <p className="text-xs text-[#5b6476] mt-0.5">
+                  Scan tickets, or press Present or Absent on a seat.{' '}
+                  {invigilatorData.summary.notMarkedCount > 0
+                    ? `${plural(invigilatorData.summary.notMarkedCount, 'student', 'students')} not marked yet.`
+                    : 'Everyone is marked.'}
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs text-[#4b5565]">
+                <button
+                  type="button"
+                  onClick={() => setShowScanner(true)}
+                  className="inline-flex items-center gap-2 h-9 px-3.5 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
+                >
+                  <QrCode className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Scan hall ticket</span>
+                </button>
+                {invigilatorData.summary.notMarkedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markRestPresent}
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 h-9 px-3.5 bg-white text-[#111827] text-sm font-medium rounded-lg border border-gray-900/12 hover:bg-[#eceff4] disabled:opacity-50 transition-colors"
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700" strokeWidth={1.5} />
+                    <span>Mark the rest present</span>
+                  </button>
+                )}
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/80">
                   <span className="w-2 h-2 bg-emerald-600 rounded-full" />
                   Present
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white text-[#4b5565] border border-gray-300">
+                  <span className="w-2 h-2 bg-gray-400 rounded-full" />
+                  Not marked
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 text-red-800 border border-red-200/80">
                   <span className="w-2 h-2 bg-red-600 rounded-full" />
@@ -833,11 +876,20 @@ const {showToast} = useToast();
         </>
       )}
 
+      {showScanner && invigilatorData && (
+        <TicketScanner
+          date={selectedDate}
+          time={selectedTime}
+          onMark={({ studentId, examId, roomId }) => saveAttendance(studentId, 'present', { examId, roomId })}
+          onClose={() => setShowScanner(false)}
+        />
+      )}
+
       {malpracticeModal.show && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl border border-gray-900/12 p-6 w-full max-w-md shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
             <h2 className="text-lg font-medium text-[#111827]">Report malpractice</h2>
-            <p className="text-xs text-[#6b7487] mt-1 mb-4">Record details of the incident for examination review</p>
+            <p className="text-xs text-[#5b6476] mt-1 mb-4">Record details of the incident for examination review</p>
             
             {malpracticeModal.student && (
               <div className="mb-4 p-3 bg-[#f5f7fa] rounded-lg border border-gray-900/8">
@@ -846,29 +898,27 @@ const {showToast} = useToast();
               </div>
             )}
             
-            <div className="mb-5">
-              <label className="block text-xs font-medium text-[#4b5565] mb-1.5">
-                Incident description
-              </label>
+            <Form onSubmit={handleMalpracticeReport}>
+            <Field name="incident" label="Incident description" required labelClass="block text-xs font-medium text-[#4b5565] mb-1.5">
               <textarea
                 value={malpracticeDescription}
                 onChange={(e) => setMalpracticeDescription(e.target.value)}
                 className="w-full p-3 border border-gray-900/15 rounded-lg text-sm text-[#111827] focus:outline-none focus:border-red-600"
                 rows="4"
                 placeholder="Describe what was observed"
-                required
               />
-            </div>
-            
-            <div className="flex gap-3">
+            </Field>
+
+            <div className="flex gap-3 mt-5">
               <button
-                onClick={handleMalpracticeReport}
-                disabled={saving || !malpracticeDescription.trim()}
+                type="submit"
+                disabled={saving}
                 className="flex-1 h-9 px-4 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 disabled:opacity-50 transition-colors"
               >
                 {saving ? 'Submitting...' : 'Submit report'}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setMalpracticeModal({ show: false, student: null });
                   setMalpracticeDescription('');
@@ -879,6 +929,7 @@ const {showToast} = useToast();
                 Cancel
               </button>
             </div>
+            </Form>
           </div>
         </div>
       )}

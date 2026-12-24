@@ -15,7 +15,7 @@ import AddUser from './AddUsers';
 import SendNotifications from './SendMails';
 import ExamDay from './ExamDay';
 
-const AdminDashboard = ({ logout }) => {
+const AdminDashboard = ({ logout, onLogin }) => {
   usePageTitle('Admin Dashboard');
   // On phones and tablets the sidebar is a slide-in menu; on large screens it is always shown.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -35,7 +35,7 @@ const AdminDashboard = ({ logout }) => {
           <AppLogo size={28} />
           <span className="font-semibold">{APP_NAME}</span>
         </div>
-        <DemoBanner variant="strip" />
+        <DemoBanner variant="strip" onLogin={onLogin} />
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/manage-rooms" element={<ManageRooms />} />

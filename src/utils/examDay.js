@@ -23,7 +23,20 @@ export const todayISO = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// Exam date as dd/mm/yyyy. Exam dates are stored as 00:00 UTC of the exam day.
+export const formatDay = (value) => new Date(value).toLocaleDateString('en-GB', { timeZone: 'UTC' });
+
 export const currentSession = () => (new Date().getHours() < 14 ? 'FN' : 'AN');
+
+// The exam to open first: the session running now, else the next one, else the latest past one.
+export const pickExam = (exams) => {
+  const key = (day, time) => `${day} ${time === 'FN' ? 0 : 1}`;
+  const now = key(todayISO(), currentSession());
+  const sorted = exams
+    .map((exam) => ({ exam, at: key(exam.date.slice(0, 10), exam.time) }))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  return (sorted.find((item) => item.at >= now) ?? sorted.at(-1))?.exam ?? null;
+};
 
 export const timeAgo = (value) => {
   const mins = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));

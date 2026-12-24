@@ -8,7 +8,9 @@ const userSchema = new mongoose.Schema({
   // Public demo logins: the password can't be changed (the nightly refresh resets it).
   demo: { type: Boolean, default: false },
   // Read-only login (the demo admin): may view everything but change nothing.
-  readOnly: { type: Boolean, default: false }
+  readOnly: { type: Boolean, default: false },
+  // Set when an admin creates the login: the user must first choose their own password.
+  mustChangePassword: { type: Boolean, default: false }
 });
 
 const Student = mongoose.model('Studentschema', userSchema);   // ✔ Variable name is Student

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { ArrowRightLeft, BellRing, RefreshCw, X } from 'lucide-react';
 import { useToast } from './ToastProvider';
-import { ALERT_STATUS, alertLabel, currentSession, timeAgo, todayISO } from '../utils/examDay';
+import { ALERT_STATUS, alertLabel, currentSession, pickExam, timeAgo, todayISO } from '../utils/examDay';
+import { demoSession } from '../utils/demoSession';
 
 const API = import.meta.env.VITE_API_URL;
 const POLL_MS = 10000;
@@ -33,9 +34,9 @@ function chime() {
 
 const Stat = ({ label, value, tone = 'text-[#111827]', meta }) => (
   <div className={`${card} p-4`}>
-    <p className="text-xs text-[#6b7487] mb-1.5">{label}</p>
+    <p className="text-xs text-[#5b6476] mb-1.5">{label}</p>
     <p className={`text-2xl leading-none font-medium tabular-nums ${tone}`}>{value}</p>
-    {meta && <p className="text-xs text-[#6b7487] mt-1.5">{meta}</p>}
+    {meta && <p className="text-xs text-[#5b6476] mt-1.5">{meta}</p>}
   </div>
 );
 
@@ -50,11 +51,23 @@ const ExamDay = () => {
   const [swapFor, setSwapFor] = useState(null);
   const [busyAlert, setBusyAlert] = useState(null);
   const seenAlerts = useRef(null); // ids of open alerts already shown, per session
+  const firstLoad = useRef(true);
 
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (!quiet) setLoading(true);
+    const opening = firstLoad.current;
+    firstLoad.current = false;
     try {
       const { data } = await axios.get(`${API}/api/exam-day/board`, { params: { date, time } });
+      // A demo visitor whose clock has no exam now is moved to the nearest one.
+      if (opening && data.exams.length === 0 && demoSession()) {
+        const exam = pickExam((await axios.get(`${API}/api/exam-schedules`)).data);
+        if (exam && (exam.date.slice(0, 10) !== date || exam.time !== time)) {
+          setDate(exam.date.slice(0, 10));
+          setTime(exam.time);
+          return;
+        }
+      }
       const open = data.alerts.filter((a) => a.status === 'open');
       if (seenAlerts.current) {
         const fresh = open.filter((a) => !seenAlerts.current.has(a._id));
@@ -136,7 +149,7 @@ const ExamDay = () => {
       </header>
 
       {updatedAt && (
-        <p className="text-xs text-[#6b7487] mb-4" aria-live="polite">
+        <p className="text-xs text-[#5b6476] mb-4" aria-live="polite">
           <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 mr-1.5 align-middle" />
           Live · updated {updatedAt.toLocaleTimeString()}
         </p>
@@ -144,10 +157,12 @@ const ExamDay = () => {
 
       {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>}
 
+      {!board && !error && <p role="status" className="text-sm text-[#5b6476]">Loading the exam rooms…</p>}
+
       {board && board.exams.length === 0 && (
         <div className={`${card} p-10 text-center`}>
           <p className="text-base font-medium text-[#111827]">No exams in this session</p>
-          <p className="text-sm text-[#6b7487] mt-1">Pick another date or session.</p>
+          <p className="text-sm text-[#5b6476] mt-1">Pick another date or session.</p>
         </div>
       )}
 
@@ -157,7 +172,7 @@ const ExamDay = () => {
             <Stat label="Help requests" value={board.summary.openAlerts} tone={board.summary.openAlerts ? 'text-red-700' : 'text-[#111827]'} meta="Not yet resolved" />
             <Stat label="Rooms in use" value={board.summary.rooms} />
             <Stat label="Students" value={board.summary.students} />
-            <Stat label="Absent" value={board.summary.absent} meta="Marked by invigilators" />
+            <Stat label="Absent" value={board.summary.absent} meta={`${Math.max(0, board.summary.students - board.summary.marked)} not marked yet`} />
             <Stat label="Malpractice" value={board.summary.malpractice} tone={board.summary.malpractice ? 'text-red-700' : 'text-[#111827]'} />
             <Stat label="Spare rooms" value={board.summary.spareRooms} meta="Free for a room swap" />
             <Stat label="Exams" value={board.exams.length} meta={board.exams.map((e) => e.subjectCode).join(', ')} />
@@ -169,7 +184,7 @@ const ExamDay = () => {
               <h2 id="alerts-heading" className="text-base font-medium text-[#111827]">Help requests</h2>
             </div>
             {openAlerts.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-[#6b7487]">No open requests. Invigilators send them from their phones.</p>
+              <p className="px-5 py-6 text-sm text-[#5b6476]">No open requests. Invigilators send them from their phones.</p>
             ) : (
               <ul className="divide-y divide-gray-900/8">
                 {openAlerts.map((a) => (
@@ -177,10 +192,10 @@ const ExamDay = () => {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-[#111827]">
                         <span className="font-mono-tabular font-semibold">Room {a.room?.room_no}</span>
-                        <span className="text-[#6b7487]"> · {a.room?.block}, floor {a.room?.floor_no}</span>
+                        <span className="text-[#5b6476]"> · {a.room?.block}, floor {a.room?.floor_no}</span>
                         <span className="font-medium"> · {alertLabel(a.type)}</span>
                       </p>
-                      <p className="text-xs text-[#6b7487] mt-0.5">
+                      <p className="text-xs text-[#5b6476] mt-0.5">
                         {a.facultyName} ({a.facultyId}) · {timeAgo(a.createdAt)}
                         {a.note && <span className="text-[#111827]"> · “{a.note}”</span>}
                       </p>
@@ -205,7 +220,7 @@ const ExamDay = () => {
             {resolvedAlerts.length > 0 && (
               <details className="px-5 py-3 border-t border-gray-900/8 text-sm">
                 <summary className="cursor-pointer text-[#4b5565]">{resolvedAlerts.length} resolved</summary>
-                <ul className="mt-2 space-y-1 text-xs text-[#6b7487]">
+                <ul className="mt-2 space-y-1 text-xs text-[#5b6476]">
                   {resolvedAlerts.map((a) => (
                     <li key={a._id}>Room {a.room?.room_no} · {alertLabel(a.type)} · {a.facultyName} · {timeAgo(a.createdAt)}</li>
                   ))}
@@ -228,7 +243,7 @@ const ExamDay = () => {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="font-mono-tabular text-xl font-medium text-[#111827]">{r.room.room_no}</p>
-                      <p className="text-xs text-[#6b7487]">{r.room.block} · Floor {r.room.floor_no}</p>
+                      <p className="text-xs text-[#5b6476]">{r.room.block} · Floor {r.room.floor_no}</p>
                     </div>
                     {needsHelp ? (
                       <span className="text-xs px-2 py-0.5 rounded border bg-red-50 text-red-800 border-red-200">
@@ -248,15 +263,15 @@ const ExamDay = () => {
 
                   <dl className="grid grid-cols-3 gap-2 mt-4 text-center">
                     <div className="rounded-lg bg-[#f5f7fa] py-2">
-                      <dt className="text-[11px] text-[#6b7487]">Students</dt>
+                      <dt className="text-[11px] text-[#5b6476]">Students</dt>
                       <dd className="font-medium tabular-nums">{r.students}</dd>
                     </div>
                     <div className="rounded-lg bg-[#f5f7fa] py-2">
-                      <dt className="text-[11px] text-[#6b7487]">Absent</dt>
+                      <dt className="text-[11px] text-[#5b6476]">Absent</dt>
                       <dd className="font-medium tabular-nums">{r.absent}</dd>
                     </div>
                     <div className="rounded-lg bg-[#f5f7fa] py-2">
-                      <dt className="text-[11px] text-[#6b7487]">Malpractice</dt>
+                      <dt className="text-[11px] text-[#5b6476]">Malpractice</dt>
                       <dd className={`font-medium tabular-nums ${r.malpractice ? 'text-red-700' : ''}`}>{r.malpractice}</dd>
                     </div>
                   </dl>
@@ -277,7 +292,7 @@ const ExamDay = () => {
                 {board.swaps.map((sw) => (
                   <li key={sw._id} className="text-[#111827]">
                     <span className="font-mono-tabular">{sw.fromRoom?.room_no}</span> → <span className="font-mono-tabular">{sw.toRoom?.room_no}</span>
-                    <span className="text-[#6b7487]">
+                    <span className="text-[#5b6476]">
                       {' '}· {sw.studentsMoved} students · {timeAgo(sw.createdAt)}{sw.reason ? ` · ${sw.reason}` : ''}
                     </span>
                   </li>
@@ -369,7 +384,7 @@ const SwapRoomModal = ({ entry, date, time, onClose, onDone }) => {
         </div>
 
         <div className="px-6 overflow-y-auto">
-          {!options && !error && <p className="text-sm text-[#6b7487] py-4">Finding spare rooms…</p>}
+          {!options && !error && <p className="text-sm text-[#5b6476] py-4">Finding spare rooms…</p>}
           {options && options.length === 0 && (
             <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5">
               No free room in this session can seat {needed} students.

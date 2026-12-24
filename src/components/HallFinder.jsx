@@ -12,14 +12,14 @@ const floorName = (floor) => {
 };
 
 const sameName = (a = '', b = '') => a.trim().toLowerCase() === b.trim().toLowerCase();
-const directionsFor = (block) => roomData.find((b) => sameName(b.bhavan, block));
+const directionsFor = (block) => roomData.find((b) => sameName(b.block, block));
 
-const findBhavan = (searchTerm) => {
+const findBlock = (searchTerm) => {
   const lowerSearch = searchTerm.toLowerCase();
   return (
-    roomData.find((b) => b.bhavan.toLowerCase() === lowerSearch) ||
-    roomData.find((b) => b.bhavan.toLowerCase().includes(lowerSearch)) ||
-    roomData.find((b) => b.bhavan.toLowerCase().split(' ').some((word) => word.startsWith(lowerSearch))) ||
+    roomData.find((b) => b.block.toLowerCase() === lowerSearch) ||
+    roomData.find((b) => b.block.toLowerCase().includes(lowerSearch)) ||
+    roomData.find((b) => b.block.toLowerCase().split(' ').some((word) => word.startsWith(lowerSearch))) ||
     null
   );
 };
@@ -33,7 +33,7 @@ const roomAnswer = (room, heading) => {
 
 // myExam: the student's exam today (or next one), with its room, so the guide can
 // start with their own hall instead of making them search for it.
-function ChatBot({ myExam = null, isToday = false }) {
+function HallFinder({ myExam = null, isToday = false }) {
   const [input, setInput] = useState('');
   const [rooms, setRooms] = useState([]);
   const [chat, setChat] = useState(() => {
@@ -68,11 +68,11 @@ function ChatBot({ myExam = null, isToday = false }) {
     setChat((prev) => [...prev, { sender: 'user', text: query }]);
 
     const room = rooms.find((r) => sameName(r.room_no, query));
-    const found = room ? null : findBhavan(query);
+    const found = room ? null : findBlock(query);
     const answer = room
       ? roomAnswer(room, '')
       : found
-        ? `${found.bhavan}\n\n${found.way}`
+        ? `${found.block}\n\n${found.way}`
         : `No match found for "${query}". Try a block name from the list below, or a room number like ${rooms[0]?.room_no || 'G001'}.`;
 
     setTimeout(() => setChat((prev) => [...prev, { sender: 'bot', text: answer }]), 250);
@@ -111,20 +111,20 @@ function ChatBot({ myExam = null, isToday = false }) {
         <div className="flex flex-wrap gap-1.5 pb-2">
           {roomData.map((b) => (
             <button
-              key={b.bhavan}
+              key={b.block}
               type="button"
-              onClick={() => ask(b.bhavan)}
+              onClick={() => ask(b.block)}
               className="shrink-0 h-7 px-2.5 rounded-full border border-gray-900/12 bg-[#f5f7fa] text-xs text-[#111827] hover:border-[#1e3a8a] hover:text-[#1e3a8a] transition-colors"
             >
-              {b.bhavan.replace(/ Bhavan$/, '')}
+              {b.block.replace(/ Block$/, '')}
             </button>
           ))}
         </div>
         <div className="flex items-center gap-2">
           <input
             type="text"
-            className="flex-1 h-9 px-3 rounded-lg border border-gray-900/15 text-sm text-[#111827] placeholder:text-[#6b7487] focus:outline-none focus:border-[#1e3a8a] bg-white"
-            placeholder="Block or room (e.g. Ramanujan, G001)"
+            className="flex-1 h-9 px-3 rounded-lg border border-gray-900/15 text-sm text-[#111827] placeholder:text-[#5b6476] focus:outline-none focus:border-[#1e3a8a] bg-white"
+            placeholder="Block or room (e.g. Willow, G001)"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && ask(input)}
@@ -143,4 +143,4 @@ function ChatBot({ myExam = null, isToday = false }) {
   );
 }
 
-export default ChatBot;
+export default HallFinder;

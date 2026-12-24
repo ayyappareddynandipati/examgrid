@@ -4,6 +4,8 @@ import axios from 'axios';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider';
+import { Form, Field } from '../components/Form';
+import { blockName } from '../utils/blockName';
 
 const ManageRooms = () => {
   const { showToast } = useToast();
@@ -56,7 +58,7 @@ const ManageRooms = () => {
       resetForm();
     } catch (error) {
       console.error('Error saving room:', error);
-      showToast('Failed to save room. Please try again.', 'error');
+      showToast(error.response?.data?.message || 'Failed to save room. Please try again.', 'error');
     }
   };
 
@@ -183,30 +185,30 @@ const ManageRooms = () => {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa]">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa] text-sm">
       <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
-          <h1 className="text-2xl sm:text-4xl font-bold text-gray-800 mb-2">Manage Rooms</h1>
+          <h1 className="page-title mb-1">Manage Rooms</h1>
           <p className="text-gray-600">Add, edit, and manage examination rooms</p>
         </div>
         <div className="flex flex-wrap gap-2 sm:gap-4">
           <button
             onClick={downloadTemplate}
-            className="flex items-center space-x-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+            className="btn btn-plain"
           >
             <Download className="h-5 w-5" />
             <span>Template</span>
           </button>
           <button
             onClick={downloadRooms}
-            className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            className="btn btn-plain"
           >
             <Download className="h-5 w-5" />
             <span>Export</span>
           </button>
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center space-x-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+            className="btn btn-primary"
           >
             <Plus className="h-5 w-5" />
             <span>Add Room</span>
@@ -214,8 +216,8 @@ const ManageRooms = () => {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
-        <h2 className="text-xl font-bold text-gray-800 mb-4">Upload Rooms from Excel</h2>
+      <div className="ui-card p-6 mb-8">
+        <h2 className="section-title mb-4">Upload Rooms from Excel</h2>
         <div className="flex items-center space-x-4">
           <input
             type="file"
@@ -227,9 +229,7 @@ const ManageRooms = () => {
           />
           <label
             htmlFor="room-upload"
-            className={`flex items-center space-x-2 px-4 py-2 rounded-lg cursor-pointer transition-colors ${
-              uploading ? 'bg-gray-400 cursor-not-allowed' : 'bg-orange-600 hover:bg-orange-700'
-            } text-white`}
+            className={`btn btn-plain ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <Upload className="h-5 w-5" />
             <span>{uploading ? 'Uploading...' : 'Upload Excel'}</span>
@@ -240,26 +240,28 @@ const ManageRooms = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {rooms.map((room) => (
-          <div key={room._id} className="bg-white rounded-xl border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)] p-6">
+          <div key={room._id} className="ui-card p-6">
             <div className="flex justify-between items-start mb-4">
               <div className="flex items-center space-x-3">
-                <div className="p-2 bg-indigo-100 rounded-lg">
-                  <Building2 className="h-6 w-6 text-indigo-600" />
+                <div className="p-2 bg-[#eceff4] rounded-lg">
+                  <Building2 className="h-5 w-5 text-[#1e3a8a]" />
                 </div>
                 <div>
-                  <h3 className="text-xl font-bold text-gray-800">{room.room_no}</h3>
-                  <p className="text-gray-600">Block {room.block}</p>
+                  <h3 className="section-title">{room.room_no}</h3>
+                  <p className="text-gray-600">{blockName(room.block)}</p>
                 </div>
               </div>
               <div className="flex space-x-2">
                 <button
                   onClick={() => handleEdit(room)}
-                  className="p-2 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors"
+                  aria-label={`Edit room ${room.room_no}`}
+                  className="p-2 text-[#1e3a8a] hover:bg-[#eceff4] rounded-lg transition-colors"
                 >
                   <Edit className="h-4 w-4" />
                 </button>
                 <button
                   onClick={() => handleDelete(room._id)}
+                  aria-label={`Delete room ${room.room_no}`}
                   className="p-2 text-red-600 hover:bg-red-100 rounded-lg transition-colors"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -268,109 +270,100 @@ const ManageRooms = () => {
             </div>
             <div className="space-y-2 text-gray-700">
               <div className="flex items-center space-x-2">
-                <MapPin className="h-4 w-4 text-gray-500" />
+                <MapPin className="h-4 w-4 text-gray-600" />
                 <span>Floor {room.floor_no}</span>
               </div>
               <div className="flex items-center space-x-2">
-                <Users className="h-4 w-4 text-gray-500" />
+                <Users className="h-4 w-4 text-gray-600" />
                 <span>Capacity: {room.capacity}</span>
               </div>
               <div className="flex items-center gap-2 text-gray-700">
-                <Building2 className="h-4 w-4 text-gray-500" /> {/* Changed from Users to Building2 icon */}
+                <Building2 className="h-4 w-4 text-gray-600" /> {/* Changed from Users to Building2 icon */}
                 <span>Room Type: {room.room_type.charAt(0).toUpperCase() + room.room_type.slice(1)}</span>
               </div>
             </div>
           </div>
         ))}
         {rooms.length === 0 && (
-          <div className="text-center text-gray-500 italic col-span-full mt-8">
+          <div className="text-center text-gray-600 italic col-span-full mt-8">
             No rooms found. Add or upload rooms to get started.
           </div>
         )}
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-8 w-full max-w-md">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <h2 className="section-title mb-6">
               {editingRoom ? 'Edit Room' : 'Add New Room'}
             </h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Room Number</label>
+            <Form onSubmit={handleSubmit} className="space-y-4">
+              <Field name="room_no" label="Room Number" required>
                 <input
                   type="text"
                   value={formData.room_no}
                   onChange={(e) => setFormData({ ...formData, room_no: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Room Type</label>
+              <Field name="room_type" label="Room Type" required>
                 <select
                   value={formData.room_type}
                   onChange={(e) => setFormData({ ...formData, room_type: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
                 >
                   <option value="" disabled>Select room type</option>
                   <option value="classroom">Classroom</option>
                   <option value="lab">Lab</option>
                   <option value="drawinghall">Drawing Hall</option>
                 </select>
-              </div>
+              </Field>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Floor Number</label>
+              <Field name="floor_no" label="Floor Number" required>
                 <input
                   type="number"
                   value={formData.floor_no}
                   onChange={(e) => setFormData({ ...formData, floor_no: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Block</label>
+              <Field name="block" label="Block" required>
                 <input
                   type="text"
                   value={formData.block}
                   onChange={(e) => setFormData({ ...formData, block: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Capacity</label>
+              <Field name="capacity" label="Capacity" required>
                 <input
                   type="number"
+                  min="1"
                   value={formData.capacity}
                   onChange={(e) => setFormData({ ...formData, capacity: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
                 />
-              </div>
+              </Field>
 
               <div className="flex space-x-4 pt-4">
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors"
+                  className="flex-1 btn btn-primary"
                 >
                   {editingRoom ? 'Update' : 'Add'} Room
                 </button>
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="flex-1 bg-gray-300 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-400 transition-colors"
+                  className="flex-1 btn btn-plain"
                 >
                   Cancel
                 </button>
               </div>
-            </form>
+            </Form>
           </div>
         </div>
       )}

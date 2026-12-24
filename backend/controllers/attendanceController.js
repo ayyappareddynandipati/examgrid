@@ -1,14 +1,44 @@
+import mongoose from 'mongoose';
 import Attendance from '../models/Attendance.js';
 import SeatAllocation from '../models/SeatAllocation.js';
 import ExamSchedule from '../models/ExamSchedule.js';
 import FacultyAllocation from '../models/FacultyAllocation.js';
+import { findMarkingDuty } from '../utils/duty.js';
+
+// What an invigilator needs to know about a student (no email).
+const STUDENT_FIELDS = 'name regNo department semester';
+const isId = (value) => typeof value === 'string' && mongoose.isValidObjectId(value);
+
+// Finds the exam and checks that this user may mark the student in it. The admin
+// may do so at any time; an invigilator only in their own room on the exam day.
+// Sends the error answer and returns null when it is not allowed.
+async function allowedToMark(req, res) {
+  const { studentId, examId, roomId, facultyId, facultyName } = req.body;
+  if (!isId(studentId) || !isId(examId)) {
+    res.status(400).json({ message: 'Invalid student or exam' });
+    return null;
+  }
+  const exam = await ExamSchedule.findById(examId);
+  if (!exam) {
+    res.status(404).json({ message: 'Exam not found' });
+    return null;
+  }
+  if (req.user.role === 'admin') return { exam, room: roomId, invigilator: { facultyId, facultyName } };
+
+  const { duty, error } = await findMarkingDuty(req.user.userId, studentId, exam);
+  if (error) {
+    res.status(403).json({ message: error });
+    return null;
+  }
+  // Room and name come from the duty, so the request can't claim others.
+  return { exam, room: duty.room, invigilator: { facultyId: duty.facultyId, facultyName: duty.facultyName } };
+}
 
 export const getInvigilatorData = async (req, res) => {
   try {
     const { facultyId } = req.params;
     const { date, time } = req.query;
     
-    console.log('Getting invigilator data for:', { facultyId, date, time });
     
     if (!facultyId) {
       return res.status(400).json({ message: 'Faculty ID is required' });
@@ -18,23 +48,25 @@ export const getInvigilatorData = async (req, res) => {
     const currentDate = date ? new Date(date) : new Date();
     const currentTime = time || (new Date().getHours() < 14 ? 'FN' : 'AN');
     
-    console.log('Searching for faculty allocation with:', {
-      facultyId,
-      date: currentDate.toISOString().split('T')[0],
-      time: currentTime
-    });
     
 
-    const allFacultyAllocations = await FacultyAllocation.find({
-      facultyId: facultyId
-    })
-    .populate('exam')
-    .populate('room')
-    .populate('previousRoom', 'room_no block floor_no');
-    
-    console.log('All faculty allocations found:', allFacultyAllocations.length);
-    
-   
+    // Every exam in the same date and session: with mixed seating a room holds
+    // students of several papers, and the invigilator looks after all of them.
+    const dayStart = new Date(`${currentDate.toISOString().split('T')[0]}T00:00:00.000Z`);
+
+    // Lookups that do not need each other run together: each trip to the database takes time.
+    const [allFacultyAllocations, sessionExams] = await Promise.all([
+      FacultyAllocation.find({ facultyId })
+        .populate('exam')
+        .populate('room')
+        .populate('previousRoom', 'room_no block floor_no'),
+      ExamSchedule.find({
+        date: { $gte: dayStart, $lt: new Date(dayStart.getTime() + 86400000) },
+        time: currentTime
+      }, '_id').lean(),
+    ]);
+    const sessionExamIds = sessionExams.map(e => e._id);
+
     const matchingAllocations = allFacultyAllocations.filter(allocation => {
       if (!allocation.exam) return false;
       
@@ -45,29 +77,13 @@ export const getInvigilatorData = async (req, res) => {
       const examDateStr = examDate.toISOString().split('T')[0];
       const searchDateStr = searchDate.toISOString().split('T')[0];
       
-      console.log('Comparing dates:', {
-        examDate: examDateStr,
-        searchDate: searchDateStr,
-        examTime: allocation.exam.time,
-        searchTime: currentTime,
-        match: examDateStr === searchDateStr && allocation.exam.time === currentTime
-      });
       
       return examDateStr === searchDateStr && allocation.exam.time === currentTime;
     });
     
-    console.log('Matching allocations found:', matchingAllocations.length);
     
     if (matchingAllocations.length === 0) {
     
-      console.log('No matching allocations. All allocations for faculty:', 
-        allFacultyAllocations.map(a => ({
-          subject: a.exam?.subject,
-          date: a.exam?.date,
-          time: a.exam?.time,
-          room: a.room?.room_no
-        }))
-      );
       
       return res.status(404).json({ 
         message: 'No room allocation found for this faculty on the specified date and time',
@@ -94,39 +110,18 @@ export const getInvigilatorData = async (req, res) => {
     
     const facultyAllocation = matchingAllocations[0];
     
-    console.log('Using faculty allocation:', facultyAllocation);
     
     
-    // Every exam in the same date and session: with mixed seating a room holds
-    // students of several papers, and the invigilator looks after all of them.
-    const dutyDay = new Date(facultyAllocation.exam.date).toISOString().split('T')[0];
-    const dayStart = new Date(`${dutyDay}T00:00:00.000Z`);
-    const sessionExamIds = (await ExamSchedule.find({
-      date: { $gte: dayStart, $lt: new Date(dayStart.getTime() + 86400000) },
-      time: facultyAllocation.exam.time
-    }, '_id').lean()).map(e => e._id);
-
-    const seatAllocations = (await SeatAllocation.find({
-      exam: { $in: sessionExamIds },
-      room: facultyAllocation.room._id
-    })
-    .populate('student')
-    .populate('exam')
-    .populate('room'))
+    const inThisRoom = { exam: { $in: sessionExamIds }, room: facultyAllocation.room._id };
+    const [seats, attendanceRecords] = await Promise.all([
+      SeatAllocation.find(inThisRoom).populate('student', STUDENT_FIELDS).populate('exam'),
+      // Whoever marked them: two invigilators in one room see the same marks.
+      Attendance.find(inThisRoom),
+    ]);
     // A1, A2, ... A10, B1 (natural order, not A1, A10, A2)
-    .sort((a, b) => a.seatNumber.localeCompare(b.seatNumber, undefined, { numeric: true }));
-    
-    console.log(`Found ${seatAllocations.length} seat allocations`);
-    
-    
-    const attendanceRecords = await Attendance.find({
-      exam: { $in: sessionExamIds },
-      room: facultyAllocation.room._id,
-      'invigilator.facultyId': facultyId
-    });
-    
-    console.log(`Found ${attendanceRecords.length} attendance records`);
-    
+    const seatAllocations = seats
+      .sort((a, b) => a.seatNumber.localeCompare(b.seatNumber, undefined, { numeric: true }));
+
     const attendanceMap = {};
     attendanceRecords.forEach(record => {
       attendanceMap[record.student.toString()] = record;
@@ -143,7 +138,7 @@ export const getInvigilatorData = async (req, res) => {
         subjectCode: allocation.exam.subjectCode
       } : null,
       attendance: attendanceMap[allocation.student._id.toString()] || {
-        status: 'present',
+        status: 'not_marked', // only sent to the page, never stored
         malpractice: { reported: false, description: '' }
       }
     }));
@@ -172,13 +167,13 @@ export const getInvigilatorData = async (req, res) => {
         totalStudents: studentsWithAttendance.length,
         presentCount: studentsWithAttendance.filter(s => s.attendance.status === 'present').length,
         absentCount: studentsWithAttendance.filter(s => s.attendance.status === 'absent').length,
+        notMarkedCount: studentsWithAttendance.filter(s => s.attendance.status === 'not_marked').length,
         malpracticeCount: studentsWithAttendance.filter(s => s.attendance.malpractice?.reported).length
       },
       currentDate: currentDate.toDateString(),
       currentTime: currentTime
     };
     
-    console.log('Sending response with summary:', responseData.summary);
     
     res.json(responseData);
   } catch (error) {
@@ -195,27 +190,20 @@ export const markAttendance = async (req, res) => {
   try {
     const { studentId, examId, roomId, status, facultyId, facultyName } = req.body;
     
-    console.log('Marking attendance:', { studentId, examId, roomId, status, facultyId });
     
     if (!studentId || !examId || !roomId || !status || !facultyId || !facultyName) {
       return res.status(400).json({ message: 'All fields are required' });
     }
     
-  
-    const exam = await ExamSchedule.findById(examId);
-    if (!exam) {
-      return res.status(404).json({ message: 'Exam not found' });
-    }
-    
- 
+    const allowed = await allowedToMark(req, res);
+    if (!allowed) return;
+    const { exam, room, invigilator } = allowed;
+
     const attendanceData = {
       student: studentId,
       exam: examId,
-      room: roomId,
-      invigilator: {
-        facultyId: facultyId,
-        facultyName: facultyName
-      },
+      room,
+      invigilator,
       status: status,
       examDate: exam.date,
       examTime: exam.time,
@@ -228,7 +216,6 @@ export const markAttendance = async (req, res) => {
       { upsert: true, new: true, runValidators: true }
     );
     
-    console.log('Attendance marked:', attendance);
     
     res.json({
       message: 'Attendance marked successfully',
@@ -247,19 +234,15 @@ export const reportMalpractice = async (req, res) => {
   try {
     const { studentId, examId, description, facultyId, facultyName } = req.body;
     
-    console.log('Reporting malpractice:', { studentId, examId, description, facultyId });
     
     if (!studentId || !examId || !description || !facultyId || !facultyName) {
       return res.status(400).json({ message: 'All fields are required' });
     }
     
-   
-    const exam = await ExamSchedule.findById(examId);
-    if (!exam) {
-      return res.status(404).json({ message: 'Exam not found' });
-    }
-    
-    
+    const allowed = await allowedToMark(req, res);
+    if (!allowed) return;
+    const { exam, room, invigilator } = allowed;
+
     let attendance = await Attendance.findOne({ student: studentId, exam: examId });
     
     if (!attendance) {
@@ -267,11 +250,8 @@ export const reportMalpractice = async (req, res) => {
       attendance = new Attendance({
         student: studentId,
         exam: examId,
-        room: req.body.roomId,
-        invigilator: {
-          facultyId: facultyId,
-          facultyName: facultyName
-        },
+        room,
+        invigilator,
         status: 'present',
         examDate: exam.date,
         examTime: exam.time,
@@ -288,15 +268,11 @@ export const reportMalpractice = async (req, res) => {
         description: description,
         reportedAt: new Date()
       };
-      attendance.invigilator = {
-        facultyId: facultyId,
-        facultyName: facultyName
-      };
+      attendance.invigilator = invigilator;
     }
     
     await attendance.save();
     
-    console.log('Malpractice reported:', attendance);
     
     res.json({
       message: 'Malpractice reported successfully',
@@ -332,7 +308,7 @@ export const getAttendanceReport = async (req, res) => {
     }
     
     const attendanceRecords = await Attendance.find(query)
-      .populate('student')
+      .populate('student', STUDENT_FIELDS)
       .populate('exam')
       .populate('room')
       .sort({ examDate: -1, examTime: 1, 'student.regNo': 1 });

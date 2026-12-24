@@ -12,10 +12,12 @@ import {
   Filter
 } from 'lucide-react';
 import axios from 'axios';
+import { Form, Field } from '../components/Form';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider';
 import { excelDateToISO } from '../utils/excelDate';
+import { formatDay } from '../utils/examDay';
 const ExamSchedules = () => {
   const [exams, setExams] = useState([]);
   const [filteredExams, setFilteredExams] = useState([]);
@@ -34,7 +36,8 @@ const ExamSchedules = () => {
   });
   const { showToast } = useToast();
 
-  const departments = ['CS', 'CE', 'ME', 'EE', 'EC', 'IT', 'AI&DS'];
+  // Uploaded exams can use other names (e.g. CSE), and those must stay editable.
+  const departments = [...new Set(['CS', 'CE', 'ME', 'EE', 'EC', 'IT', 'AI&DS', ...exams.map((exam) => exam.department)])];
   const semesters = ['1', '2', '3', '4', '5', '6', '7', '8'];
   const filters = [
     { key: 'all', label: 'All Exams' },
@@ -121,7 +124,7 @@ const handleSubmit = async (e) => {
     resetForm();
   } catch (error) {
     console.error('Error saving exam:', error);
-    showToast('Error saving exam schedule', 'error');
+    showToast(error.response?.data?.message || 'Error saving exam schedule', 'error');
   }
 };
 
@@ -290,30 +293,30 @@ const getStatusText = (date) => {
 
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa]">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa] text-sm">
       <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
-          <h1 className="text-2xl sm:text-4xl font-bold text-gray-800 mb-2">Exam Schedules</h1>
+          <h1 className="page-title mb-1">Exam Schedules</h1>
           <p className="text-gray-600">Manage examination schedules and timetables</p>
         </div>
         <div className="flex flex-wrap gap-2 sm:gap-4">
           <button
             onClick={downloadTemplate}
-            className="flex items-center space-x-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+            className="btn btn-plain"
           >
             <Download className="h-5 w-5" />
             <span>Template</span>
           </button>
           <button
             onClick={downloadExams}
-            className="flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            className="btn btn-plain"
           >
             <Download className="h-5 w-5" />
             <span>Export</span>
           </button>
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center space-x-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+            className="btn btn-primary"
           >
             <Plus className="h-5 w-5" />
             <span>Add Exam</span>
@@ -321,8 +324,8 @@ const getStatusText = (date) => {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
-        <h2 className="text-xl font-bold text-gray-800 mb-4">Upload Exam Schedules from Excel</h2>
+      <div className="ui-card p-6 mb-8">
+        <h2 className="section-title mb-4">Upload Exam Schedules from Excel</h2>
         <div className="flex items-center space-x-4">
           <input
             type="file"
@@ -334,11 +337,7 @@ const getStatusText = (date) => {
           />
           <label
             htmlFor="exam-upload"
-            className={`flex items-center space-x-2 px-4 py-2 rounded-lg cursor-pointer transition-colors ${
-              uploading 
-                ? 'bg-gray-400 cursor-not-allowed' 
-                : 'bg-orange-600 hover:bg-orange-700'
-            } text-white`}
+            className={`btn btn-plain ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <Upload className="h-5 w-5" />
             <span>{uploading ? 'Uploading...' : 'Upload Excel'}</span>
@@ -347,21 +346,18 @@ const getStatusText = (date) => {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
+      <div className="ui-card p-6 mb-8">
         <div className="flex items-center space-x-4 mb-4">
-          <Filter className="h-5 w-5 text-gray-500" />
-          <h2 className="text-xl font-bold text-gray-800">Filter Exams</h2>
+          <Filter className="h-5 w-5 text-gray-600" />
+          <h2 className="section-title">Filter Exams</h2>
         </div>
         <div className="flex flex-wrap gap-2">
           {filters.map((filter) => (
             <button
               key={filter.key}
               onClick={() => setActiveFilter(filter.key)}
-              className={`px-4 py-2 rounded-lg transition-colors ${
-                activeFilter === filter.key
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
+              aria-pressed={activeFilter === filter.key}
+              className={`btn ${activeFilter === filter.key ? 'btn-primary' : 'btn-plain'}`}
             >
               {filter.label}
             </button>
@@ -372,7 +368,7 @@ const getStatusText = (date) => {
         </p>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
+      <div className="ui-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gray-50">
@@ -395,8 +391,8 @@ const getStatusText = (date) => {
                 <tr key={exam._id} className="hover:bg-gray-50">
                   <td className="px-6 py-4">
                     <div className="flex items-center space-x-2">
-                      <Calendar className="h-4 w-4 text-gray-500" />
-                      <span>{new Date(exam.date).toLocaleDateString()}</span>
+                      <Calendar className="h-4 w-4 text-gray-600" />
+                      <span>{formatDay(exam.date)}</span>
                     </div>
                   </td>
                   <td className="px-6 py-4">
@@ -423,16 +419,18 @@ const getStatusText = (date) => {
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <div className="flex space-x-2">
+                    <div className="flex -mx-2">
                       <button
                         onClick={() => handleEdit(exam)}
-                        className="p-1 text-blue-600 hover:bg-blue-100 rounded transition-colors"
+                        aria-label={`Edit ${exam.subject}`}
+                        className="p-2 text-[#1e3a8a] hover:bg-[#eceff4] rounded-lg transition-colors"
                       >
                         <Edit className="h-4 w-4" />
                       </button>
                       <button
                         onClick={() => handleDelete(exam._id)}
-                        className="p-1 text-red-600 hover:bg-red-100 rounded transition-colors"
+                        aria-label={`Delete ${exam.subject}`}
+                        className="p-2 text-red-600 hover:bg-red-100 rounded-lg transition-colors"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -446,122 +444,108 @@ const getStatusText = (date) => {
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-8 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <h2 className="section-title mb-6">
               {editingExam ? 'Edit Exam Schedule' : 'Add New Exam Schedule'}
             </h2>
             
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <Form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Date</label>
+                <Field name="date" label="Date" required>
                   <input
                     type="date"
                     value={formData.date}
                     onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   />
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Time</label>
+                </Field>
+
+                <Field name="time" label="Time" required>
                   <select
                     value={formData.time}
                     onChange={(e) => setFormData({ ...formData, time: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   >
                     <option value="FN">Forenoon (FN)</option>
                     <option value="AN">Afternoon (AN)</option>
                   </select>
-                </div>
+                </Field>
               </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Subject</label>
+
+              <Field name="subject" label="Subject" required>
                 <input
                   type="text"
                   value={formData.subject}
                   onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                 />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Subject Code</label>
+              </Field>
+
+              <Field name="subjectCode" label="Subject Code" required>
                 <input
                   type="text"
                   value={formData.subjectCode}
                   onChange={(e) => setFormData({ ...formData, subjectCode: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                 />
-              </div>
-              
+              </Field>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Department</label>
+                <Field name="department" label="Department" required>
                   <select
                     value={formData.department}
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   >
                     <option value="">Select Department</option>
                     {departments.map((dept) => (
                       <option key={dept} value={dept}>{dept}</option>
                     ))}
                   </select>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Semester</label>
+                </Field>
+
+                <Field name="semester" label="Semester" required>
                   <select
                     value={formData.semester}
                     onChange={(e) => setFormData({ ...formData, semester: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    required
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                   >
                     <option value="">Select Semester</option>
                     {semesters.map((sem) => (
                       <option key={sem} value={sem}>{sem}</option>
                     ))}
                   </select>
-                </div>
+                </Field>
               </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Type</label>
+
+              <Field name="type" label="Type" required>
                 <select
                   value={formData.type}
                   onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                  required
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                 >
                   <option value="regular">Regular</option>
                   <option value="supply">Supply</option>
                 </select>
-              </div>
+              </Field>
               
               <div className="flex space-x-4 pt-4">
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 text-white py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors"
+                  className="flex-1 btn btn-primary"
                 >
                   {editingExam ? 'Update' : 'Add'} Exam
                 </button>
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="flex-1 bg-gray-300 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-400 transition-colors"
+                  className="flex-1 btn btn-plain"
                 >
                   Cancel
                 </button>
               </div>
-            </form>
+            </Form>
           </div>
         </div>
       )}

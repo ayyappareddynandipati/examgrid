@@ -15,7 +15,13 @@ export const authenticate = (req, res, next) => {
     return res.status(401).json({ success: false, msg: 'Session expired, please log in again' });
   }
 
-  if (req.user.readOnly && !isReadRequest(req)) {
+  // A first password must be replaced (POST /api/auth/change-password) before anything else.
+  if (req.user.mustChangePassword) {
+    const msg = 'Change your first password to continue';
+    return res.status(403).json({ success: false, mustChangePassword: true, msg, message: msg });
+  }
+
+  if (req.user.readOnly &&!isReadRequest(req)) {
     const msg = 'This is a read-only demo. Changes are turned off.';
     return res.status(403).json({ success: false, readOnly: true, msg, message: msg });
   }
@@ -23,7 +29,7 @@ export const authenticate = (req, res, next) => {
 };
 
 // What a read-only login may call: every GET, plus POSTs that only read.
-const READ_ONLY_POSTS = new Set(['/api/send-mails/counts']);
+const READ_ONLY_POSTS = new Set(['/api/send-mails/counts', '/api/attendance/scan']);
 const isReadRequest = (req) =>
   ['GET', 'HEAD', 'OPTIONS'].includes(req.method) || READ_ONLY_POSTS.has(req.originalUrl.split('?')[0]);
 

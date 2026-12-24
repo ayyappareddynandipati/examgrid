@@ -4,14 +4,14 @@ import Room from '../models/Room.js';
 import ExamSchedule from '../models/ExamSchedule.js';
 import mongoose from 'mongoose';
 import { toUtcDay } from '../utils/dates.js';
+import { runInTransaction } from '../utils/transaction.js';
+import { describeClashes, studentsFor } from '../utils/registrations.js';
 import { sendMail, EMAIL_ENABLED, EMAIL_OFF_MESSAGE } from '../utils/sendmail.js';
 import { studentExamEmailTemplate } from '../utils/emailtemplates/Studenttemplate.js';
 export const allocateSeats = async (req, res) => {
   try {
     const { examId, roomType } = req.body;
 
-    console.log('=== SEAT ALLOCATION STARTED ===');
-    console.log('Exam ID:', examId, '| Room Type:', roomType);
 
     
     if (!examId || !roomType) {
@@ -53,48 +53,13 @@ export const allocateSeats = async (req, res) => {
     }
 
     const examDateFormatted = examDate.toISOString().split('T')[0];
-    console.log('Exam details:', {
-      subject: exam.subject,
-      subjectCode: exam.subjectCode,
-      department: exam.department,
-      semester: exam.semester,
-      date: examDateFormatted,
-      time: exam.time
-    });
 
     
-    const studentQuery = {
-      department: exam.department,
-      semester: exam.semester,
-      isActive: { $ne: false }
-    };
-
-    if (exam.subjectCode) {
-      studentQuery.subjectCode = exam.subjectCode;
-    } else if (exam.subject) {
-      studentQuery.subject = { $regex: exam.subject, $options: 'i' };
-    }
-
-    console.log('Student query:', studentQuery);
-
-    const allStudents = await Student.find(studentQuery).sort({ regNo: 1 });
-    console.log(`Found ${allStudents.length} potential students before date filtering`);
-
-    // Filter by date match with flexible parsing
-    const students = allStudents.filter(student => {
-      const studentExamDate = parseExamDate(student.examDate);
-      if (!studentExamDate) {
-        console.warn(`Student ${student.regNo} has invalid/missing exam date: ${student.examDate}`);
-        return false;
-      }
-      return studentExamDate.toISOString().split('T')[0] === examDateFormatted;
-    });
-
-    console.log(`After date filtering: ${students.length} eligible students`);
+    const students = await studentsFor(exam._id);
 
     if (students.length === 0) {
       const errorData = {
-        message: `No eligible students found matching the criteria`,
+        message: `No students are registered for ${exam.subject} (${exam.subjectCode}) on ${examDateFormatted}`,
         details: {
           exam: {
             subject: exam.subject,
@@ -102,14 +67,15 @@ export const allocateSeats = async (req, res) => {
             department: exam.department,
             semester: exam.semester,
             date: examDateFormatted
-          },
-          potentialStudents: allStudents.length,
-          filteredOut: allStudents.length
+          }
         }
       };
       console.error('No eligible students:', errorData);
       return res.status(400).json(errorData);
     }
+
+    const clashes = await describeClashes([exam]);
+    if (clashes) return res.status(400).json({ message: clashes });
 
     // Room allocation logic
     const allRooms = await Room.find({ 
@@ -117,7 +83,6 @@ export const allocateSeats = async (req, res) => {
       room_type: roomType 
     }).sort({ capacity: 1 });
 
-    console.log(`Found ${allRooms.length} ${roomType} rooms`);
 
     if (allRooms.length === 0) {
       return res.status(400).json({ 
@@ -152,7 +117,6 @@ export const allocateSeats = async (req, res) => {
       !occupiedRoomIds.has(room._id.toString())
     );
 
-    console.log(`Available rooms after conflict check: ${availableRooms.length}`);
 
     if (availableRooms.length === 0) {
       return res.status(400).json({
@@ -178,42 +142,25 @@ export const allocateSeats = async (req, res) => {
       });
     }
 
-    // Clear existing allocations
-    const deleteResult = await SeatAllocation.deleteMany({ exam: examId });
-    console.log(`Cleared ${deleteResult.deletedCount} existing allocations`);
-
-    // Remove duplicate students by regNo
-    const uniqueStudents = [];
-    const seenRegNos = new Set();
-    for (const student of students) {
-      if (!seenRegNos.has(student.regNo)) {
-        seenRegNos.add(student.regNo);
-        uniqueStudents.push(student);
-      }
-    }
-
-    console.log(`Unique students after deduplication: ${uniqueStudents.length}`);
-
     // Allocation algorithm
     const allocations = [];
     let studentIndex = 0;
     let roomIndex = 0;
 
-    while (studentIndex < uniqueStudents.length && roomIndex < availableRooms.length) {
+    while (studentIndex < students.length && roomIndex < availableRooms.length) {
       const room = availableRooms[roomIndex];
       const roomCapacity = room.capacity;
       
-      for (let seatNum = 0; seatNum < roomCapacity && studentIndex < uniqueStudents.length; seatNum++) {
+      for (let seatNum = 0; seatNum < roomCapacity && studentIndex < students.length; seatNum++) {
         const rowLetter = String.fromCharCode(65 + Math.floor(seatNum / 10)); // A, B, C...
         const seatNumber = `${rowLetter}${(seatNum % 10) + 1}`;
         
-        allocations.push(new SeatAllocation({
-          student: uniqueStudents[studentIndex]._id,
+        allocations.push({
+          student: students[studentIndex]._id,
           exam: examId,
           room: room._id,
-          seatNumber: seatNumber,
-          allocatedAt: new Date()
-        }));
+          seatNumber
+        });
         
         studentIndex++;
       }
@@ -221,9 +168,11 @@ export const allocateSeats = async (req, res) => {
       roomIndex++;
     }
 
-    // Batch insert allocations
-    const savedAllocations = await SeatAllocation.insertMany(allocations);
-    console.log(`Successfully created ${savedAllocations.length} allocations`);
+    // Replace the earlier seats in one step, so a failure can't leave the exam without any.
+    const savedAllocations = await runInTransaction(async (opts) => {
+      await SeatAllocation.deleteMany({ exam: examId }, opts);
+      return SeatAllocation.insertMany(allocations, opts);
+    });
 
     // Populate results for response
     const populatedAllocations = await SeatAllocation.find({
@@ -234,13 +183,12 @@ export const allocateSeats = async (req, res) => {
       .populate('room', 'room_no block floor_no capacity room_type')
       .sort({ 'room.room_no': 1, seatNumber: 1 });
 
-    console.log('=== SEAT ALLOCATION COMPLETED SUCCESSFULLY ===');
     return res.status(201).json({
       success: true,
       allocations: populatedAllocations,
       stats: {
         totalStudents: students.length,
-        uniqueStudents: uniqueStudents.length,
+        uniqueStudents: students.length,
         roomsUsed: roomIndex,
         seatsAllocated: savedAllocations.length,
         remainingCapacity: totalCapacity - savedAllocations.length

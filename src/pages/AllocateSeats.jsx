@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { parse } from 'date-fns';
 import { 
   Users, 
   Building2, 
@@ -21,6 +20,9 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider';
 import { excelDateToISO } from '../utils/excelDate';
+import { formatDay, pickExam } from '../utils/examDay';
+import { demoSession } from '../utils/demoSession';
+import { blockName } from '../utils/blockName';
 
 const AllocateSeats = () => {
   const [notifyLoading, setNotifyLoading] = useState(false);
@@ -30,6 +32,8 @@ const AllocateSeats = () => {
   const [selectedExam, setSelectedExam] = useState('');
   const [selectedRoomType, setSelectedRoomType] = useState('classroom');
   const [allocations, setAllocations] = useState([]);
+  const [registrations, setRegistrations] = useState([]);
+  const [uploadProblems, setUploadProblems] = useState([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [allocating, setAllocating] = useState(false);
@@ -41,7 +45,6 @@ const AllocateSeats = () => {
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
-      console.log('Fetching all data...');
       
       const [studentsRes, roomsRes, examsRes] = await Promise.all([
         axios.get(`${import.meta.env.VITE_API_URL}/api/students`),
@@ -49,13 +52,11 @@ const AllocateSeats = () => {
         axios.get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`)
       ]);
       
-      console.log('Students fetched:', studentsRes.data.length);
-      console.log('Rooms fetched:', roomsRes.data.length);
-      console.log('Exams fetched:', examsRes.data.length);
       
       setStudents(studentsRes.data);
       setRooms(roomsRes.data);
       setExams(examsRes.data);
+      if (demoSession()) setSelectedExam((current) => current || pickExam(examsRes.data)?._id || '');
     } catch (error) {
       console.error('Error fetching data:', error);
       showToast('Error fetching data. Please refresh the page.', 'error');
@@ -68,15 +69,38 @@ const AllocateSeats = () => {
     if (!selectedExam) return;
     
     try {
-      console.log('Fetching allocations for exam:', selectedExam);
       const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/allocations?examId=${selectedExam}`);
-      console.log('Allocations fetched:', response.data.length);
       setAllocations(response.data);
     } catch (error) {
       console.error('Error fetching allocations:', error);
       setAllocations([]);
     }
   }, [selectedExam]);
+
+  const fetchRegistrationsForExam = useCallback(async () => {
+    if (!selectedExam) return;
+
+    try {
+      const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/registrations?examId=${selectedExam}`);
+      setRegistrations(response.data);
+    } catch (error) {
+      console.error('Error fetching registrations:', error);
+      setRegistrations([]);
+    }
+  }, [selectedExam]);
+
+  const removeRegistration = async (registration) => {
+    const { name, regNo } = registration.student;
+    if (!window.confirm(`Remove ${name} (${regNo}) from this exam? Their seat in it is removed too.`)) return;
+
+    try {
+      await axios.delete(`${import.meta.env.VITE_API_URL}/api/registrations/${registration._id}`);
+      showToast(`${name} was removed from this exam`, 'success');
+      await Promise.all([fetchRegistrationsForExam(), fetchAllocationsForExam(), checkRoomAvailabilityForExam()]);
+    } catch (error) {
+      showToast(error.response?.data?.message || 'Could not remove the student', 'error');
+    }
+  };
 
   const checkRoomAvailabilityForExam = useCallback(async () => {
     if (!selectedExam) return;
@@ -86,10 +110,6 @@ const AllocateSeats = () => {
     
     try {
       setCheckingAvailability(true);
-      console.log('Checking room availability for:', {
-        date: selectedExamData.date.split('T')[0],
-        time: selectedExamData.time
-      });
 
       const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/room-availability`, {
         params: {
@@ -100,7 +120,6 @@ const AllocateSeats = () => {
         }
       });
       
-      console.log('Room availability:', response.data);
       setRoomAvailability(response.data);
     } catch (error) {
       console.error('Error checking room availability:', error);
@@ -116,13 +135,15 @@ const AllocateSeats = () => {
 
   useEffect(() => {
     if (selectedExam) {
+      fetchRegistrationsForExam();
       fetchAllocationsForExam();
       checkRoomAvailabilityForExam();
     } else {
+      setRegistrations([]);
       setAllocations([]);
       setRoomAvailability(null);
     }
-  }, [selectedExam, fetchAllocationsForExam, checkRoomAvailabilityForExam]);
+  }, [selectedExam, fetchRegistrationsForExam, fetchAllocationsForExam, checkRoomAvailabilityForExam]);
 
   const notifyStudents = async () => {
     if (!selectedExam) {
@@ -180,6 +201,7 @@ const handleFileUpload = async (e) => {
           semester: (row.semester || row.Semester || row.sem || row.Sem || '').toString().trim(),
           email: row.email || row.Email || row.emailId || row['Email ID'] || '',
           examDate: examDate,
+          time: (row.time || row.Time || row.session || row.Session || '').toString().trim().toUpperCase(),
           subject: row.subject || row.Subject || row.subjectName || row['Subject Name'] || '',
           subjectCode: row.subjectCode || row.SubjectCode || row.subject_code || row['Subject Code'] || '',
           type: (row.type || row.Type || row.examType || row['Exam Type'] || 'regular').toString().toLowerCase(),
@@ -193,15 +215,24 @@ const handleFileUpload = async (e) => {
         return processedRow;
       }).filter(row => row.name && row.regNo && row.department && row.semester);
 
-      console.log('Processed data for upload:', processedData);
 
       const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/students/bulk`, processedData);
 
-      await fetchData();
+      await Promise.all([fetchData(), fetchRegistrationsForExam()]);
       setShowUploadModal(false);
       
-      const successCount = response.data.students?.length || response.data.created?.length || processedData.length;
-      showToast(`Successfully uploaded ${successCount} students!`, 'success');
+      const { summary, registrations: result, errors } = response.data;
+      const problems = [...errors.processing, ...errors.registration].map(({ index, error }) => ({
+        regNo: processedData[index].regNo,
+        error,
+      }));
+      setUploadProblems(problems);
+      showToast(
+        `${summary.uniqueRecords} students saved, ${result.added} exam registrations added, ${result.alreadyRegistered} already there` +
+          (problems.length ? `, ${problems.length} rows need attention` : ''),
+        problems.length ? 'warning' : 'success',
+        8000
+      );
       
     } catch (error) {
       console.error('Error uploading students:', error);
@@ -224,39 +255,6 @@ const handleFileUpload = async (e) => {
     const selectedExamData = exams.find(exam => exam._id === selectedExam);
     if (!selectedExamData) {
       showToast('Selected exam not found', 'error');
-      return;
-    }
-
-    const eligibleStudents = students.filter(student => {
-      const studentDept = (student.department || '').toString().trim().toUpperCase();
-      const studentSem = (student.semester || '').toString().trim();
-      const studentSubject = (student.subject || '').toString().trim().toLowerCase();
-      const studentSubjectCode = (student.subjectCode || '').toString().trim().toUpperCase();
-      
-      const examDept = (selectedExamData.department || '').toString().trim().toUpperCase();
-      const examSem = (selectedExamData.semester || '').toString().trim();
-      const examSubject = (selectedExamData.subject || '').toString().trim().toLowerCase();
-      const examSubjectCode = (selectedExamData.subjectCode || '').toString().trim().toUpperCase();
-      
-      const deptMatch = studentDept === examDept;
-      const semMatch = studentSem === examSem;
-      const isActive = student.isActive !== false;
-      
-      let subjectMatch = false;
-      
-      if (studentSubjectCode && examSubjectCode) {
-        subjectMatch = studentSubjectCode === examSubjectCode;
-      } else if (studentSubject && examSubject) {
-        subjectMatch = studentSubject.includes(examSubject) || examSubject.includes(studentSubject);
-      } else {
-        subjectMatch = true;
-      }
-      
-      return deptMatch && semMatch && subjectMatch && isActive;
-    });
-
-    if (eligibleStudents.length === 0) {
-      showToast(`No eligible students found for ${selectedExamData.subject} (${selectedExamData.subjectCode}) - ${selectedExamData.department} Department, Semester ${selectedExamData.semester}.`, 'warning');
       return;
     }
 
@@ -287,8 +285,8 @@ const handleFileUpload = async (e) => {
           .reduce((sum, room) => sum + room.capacity, 0)
       : filteredRooms.reduce((sum, room) => sum + room.capacity, 0);
 
-    if (eligibleStudents.length > availableCapacity) {
-      showToast(`Not enough available ${selectedRoomType} room capacity. Students: ${eligibleStudents.length}, Available Capacity: ${availableCapacity}`, 'error');
+    if (registrations.length > availableCapacity) {
+      showToast(`Not enough available ${selectedRoomType} room capacity. Students: ${registrations.length}, Available Capacity: ${availableCapacity}`, 'error');
       return;
     }
 
@@ -306,7 +304,6 @@ const handleFileUpload = async (e) => {
       checkRoomAvailabilityForExam()
     ]);
 
-    console.log('Allocation response:', response.data);
 
     showToast(`Successfully allocated ${response.data.allocations.length} students to ${selectedRoomType} rooms!`, 'success');
     } catch (error) {
@@ -351,7 +348,7 @@ const handleFileUpload = async (e) => {
     const template = [
       {
         name: 'Student 1',
-        regNo: '22a91a12b0',
+        regNo: 'CS24001',
         department: 'CS',
         semester: '5',
         email: 'student1@example.com',
@@ -361,15 +358,16 @@ const handleFileUpload = async (e) => {
         type: 'regular'
       },
       {
-        name: 'Student 2',
-        regNo: '22a95abw',
+        // The same student again: one row for each exam.
+        name: 'Student 1',
+        regNo: 'CS24001',
         department: 'CS',
         semester: '5',
-        email: 'student2@example.com',
-        examDate: '2025-06-19',
+        email: 'student1@example.com',
+        examDate: '2025-06-21',
         subject: 'Database Management',
         subjectCode: 'CS302',
-        type: 'supply'
+        type: 'regular'
       }
     ];
     
@@ -439,84 +437,19 @@ const handleFileUpload = async (e) => {
   };
 
 
-  const parseDate = (dateString) => {
-  if (!dateString) return null;
-  
-  const formats = [
-    'yyyy-MM-dd',
-    'dd-MM-yyyy', 
-    'MM/dd/yyyy',
-    'yyyy/MM/dd', 
-    'dd MMM yyyy', 
-    'MMM dd, yyyy',
-    'dd-MM-yy',
-    'MM/dd/yy'
-  ];
-
-  for (const format of formats) {
-    try {
-      const parsed = parse(dateString.toString(), format, new Date());
-      if (!isNaN(parsed.getTime())) return parsed;
-    } catch {
-      continue;
-    }
-  }
-
-  const date = new Date(dateString);
-  return !isNaN(date.getTime()) ? date : null;
-};
-
-const formatDateForComparison = (date) => {
-  const d = parseDate(date);
-  return d ? d.toISOString().split('T')[0] : null;
-};
-
-
   const selectedExamData = exams.find(exam => exam._id === selectedExam);
-  
-const eligibleStudents = students.filter(student => {
-  if (!selectedExamData) return false;
-  
-  const studentDept = (student.department || '').toString().trim().toUpperCase();
-  const studentSem = (student.semester || '').toString().trim();
-  const examDept = (selectedExamData.department || '').toString().trim().toUpperCase();
-  const examSem = (selectedExamData.semester || '').toString().trim();
-  
-  if (studentDept !== examDept || studentSem !== examSem) return false;
-
-  const studentSubject = (student.subject || '').toString().trim().toLowerCase();
-  const studentSubjectCode = (student.subjectCode || '').toString().trim().toUpperCase();
-  const examSubject = (selectedExamData.subject || '').toString().trim().toLowerCase();
-  const examSubjectCode = (selectedExamData.subjectCode || '').toString().trim().toUpperCase();
-  
-  let subjectMatch = false;
-  if (studentSubjectCode && examSubjectCode) {
-    subjectMatch = studentSubjectCode === examSubjectCode;
-  } else if (studentSubject && examSubject) {
-    subjectMatch = studentSubject.includes(examSubject) || examSubject.includes(studentSubject);
-  } else {
-    subjectMatch = true;
-  }
-
-  const studentExamDate = formatDateForComparison(student.examDate);
-  const examDate = formatDateForComparison(selectedExamData.date);
-  
-  const dateMatch = studentExamDate && examDate ? studentExamDate === examDate : true;
-  
-  return subjectMatch && dateMatch && (student.isActive !== false);
-});
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa]">
+    <div className="p-4 sm:p-6 lg:p-8 min-h-screen bg-[#f5f7fa] text-sm">
       <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
-          <h1 className="text-2xl sm:text-4xl font-bold text-gray-800 mb-2">Allocate Seats</h1>
+          <h1 className="page-title mb-1">Allocate Seats</h1>
           <p className="text-gray-600">Manage student seating arrangements for examinations</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             onClick={downloadStudentTemplate}
-            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+            className="btn btn-plain"
           >
             <Download className="w-5 h-5" />
             <span>Student Template</span>
@@ -524,7 +457,7 @@ const eligibleStudents = students.filter(student => {
 
           <button
             onClick={() => setShowUploadModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors"
+            className="btn btn-plain"
           >
             <Upload className="w-5 h-5" />
             <span>Upload Students</span>
@@ -533,10 +466,7 @@ const eligibleStudents = students.filter(student => {
           <button
             onClick={downloadAllocations}
             disabled={allocations.length === 0}
-            className={`flex items-center gap-2 px-4 py-2 text-white rounded-lg transition-colors 
-              ${allocations.length === 0 
-                ? 'bg-gray-400 cursor-not-allowed' 
-                : 'bg-blue-600 hover:bg-blue-700'}`}
+            className="btn btn-plain"
           >
             <Download className="w-5 h-5" />
             <span>Download Allocations</span>
@@ -545,10 +475,7 @@ const eligibleStudents = students.filter(student => {
           <button
             onClick={notifyStudents}
             disabled={!selectedExam || allocations.length === 0 || notifyLoading}
-            className={`flex items-center gap-2 px-4 py-2 text-white rounded-lg transition-colors 
-              ${!selectedExam || allocations.length === 0 || notifyLoading
-                ? 'bg-gray-400 cursor-not-allowed'
-                : 'bg-blue-600 hover:bg-blue-700'}`}
+            className="btn btn-plain"
           >
             {notifyLoading ? (
               <>
@@ -565,60 +492,77 @@ const eligibleStudents = students.filter(student => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Total Students</h3>
-              <p className="text-3xl font-bold text-blue-600">{students.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Total Students</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{students.length}</p>
             </div>
-            <Users className="h-8 w-8 text-blue-600" />
+            <Users className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
         
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Eligible Students</h3>
-              <p className="text-3xl font-bold text-green-600">{eligibleStudents.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Registered Students</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{registrations.length}</p>
             </div>
-            <CheckCircle2 className="h-8 w-8 text-green-600" />
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
         
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">{selectedRoomType.charAt(0).toUpperCase() + selectedRoomType.slice(1)}s Available</h3>
-              <p className="text-3xl font-bold text-purple-600">
+              <h3 className="text-xs text-[#5b6476] mb-2">{selectedRoomType.charAt(0).toUpperCase() + selectedRoomType.slice(1)}s Available</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">
                 {roomAvailability 
                   ? roomAvailability.availableRooms.rooms.filter(r => r.room_type === selectedRoomType).length
                   : rooms.filter(r => r.room_type === selectedRoomType).length}
               </p>
             </div>
-            <Building2 className="h-8 w-8 text-purple-600" />
+            <Building2 className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
         
-        <div className="bg-white rounded-2xl p-6 shadow-lg">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-lg font-semibold text-gray-800">Allocations</h3>
-              <p className="text-3xl font-bold text-orange-600">{allocations.length}</p>
+              <h3 className="text-xs text-[#5b6476] mb-2">Allocations</h3>
+              <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{allocations.length}</p>
             </div>
-            <Settings className="h-8 w-8 text-orange-600" />
+            <Settings className="h-5 w-5 shrink-0 text-[#5b6476]" />
           </div>
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
+      {uploadProblems.length > 0 && (
+        <div role="alert" className="mb-8 p-4 bg-yellow-50 rounded-lg border-l-4 border-yellow-500">
+          <div className="flex items-start justify-between gap-4">
+            <h2 className="font-semibold text-yellow-800">{uploadProblems.length} rows were not registered for an exam</h2>
+            <button type="button" onClick={() => setUploadProblems([])} className="text-sm text-yellow-800 hover:underline">
+              Dismiss
+            </button>
+          </div>
+          <ul className="mt-2 max-h-48 overflow-y-auto text-sm text-yellow-800 space-y-1">
+            {uploadProblems.map((problem, index) => (
+              <li key={index}>
+                <span className="font-mono-tabular text-[13px]">{problem.regNo}</span>: {problem.error}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="ui-card p-4 sm:p-6 mb-8">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-2xl font-bold text-gray-800">Select Exam for Seat Allocation</h2>
+          <h2 className="section-title">Select Exam for Seat Allocation</h2>
           <button
             onClick={fetchData}
             disabled={loading}
-            className={`flex items-center gap-2 px-4 py-2 text-white rounded-lg transition-colors 
-              ${loading ? 'bg-gray-400 cursor-wait' : 'bg-purple-600 hover:bg-purple-700'}`}
+            className="btn btn-plain"
           >
             <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -629,14 +573,14 @@ const eligibleStudents = students.filter(student => {
           <select
             value={selectedExam}
             onChange={(e) => setSelectedExam(e.target.value)}
-            className="w-full lg:flex-1 min-w-0 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+            className="w-full lg:flex-1 min-w-0 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
           >
             <option value="">Select an exam</option>
             {[...exams]
               .sort((a, b) => new Date(b.date) - new Date(a.date))
               .map((exam) => (
                 <option key={exam._id} value={exam._id}>
-                  {exam.subject} ({exam.subjectCode}) - {exam.department} Sem {exam.semester} - {new Date(exam.date).toLocaleDateString()} {exam.time}
+                  {exam.subject} ({exam.subjectCode}) - {exam.department} Sem {exam.semester} - {formatDay(exam.date)} {exam.time}
                 </option>
               ))}
           </select>
@@ -644,7 +588,7 @@ const eligibleStudents = students.filter(student => {
           <select
             value={selectedRoomType}
             onChange={(e) => setSelectedRoomType(e.target.value)}
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+            className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
           >
             <option value="classroom">Classroom</option>
             <option value="lab">Lab</option>
@@ -653,8 +597,8 @@ const eligibleStudents = students.filter(student => {
           
           <button
             onClick={allocateSeats}
-            disabled={!selectedExam || allocating || eligibleStudents.length === 0 || (roomAvailability && roomAvailability.availableRooms.rooms.filter(r => r.room_type === selectedRoomType).length === 0)}
-            className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+            disabled={!selectedExam || allocating || registrations.length === 0 || (roomAvailability && roomAvailability.availableRooms.rooms.filter(r => r.room_type === selectedRoomType).length === 0)}
+            className="btn btn-primary"
           >
             {allocating ? 'Allocating...' : 'Allocate Seats'}
           </button>
@@ -663,9 +607,9 @@ const eligibleStudents = students.filter(student => {
             <button
               onClick={clearAllocations}
               disabled={loading}
-              className="px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+              className="btn btn-danger"
             >
-              <Trash2 className="h-5 w-5 inline mr-2" />
+              <Trash2 className="h-4 w-4" />
               Clear All
             </button>
           )}
@@ -676,13 +620,38 @@ const eligibleStudents = students.filter(student => {
             <div className="p-4 bg-blue-50 rounded-lg">
               <p className="text-blue-800">
                 <strong>Selected Exam:</strong> {selectedExamData.subject} ({selectedExamData.subjectCode}) for {selectedExamData.department} Department, 
-                Semester {selectedExamData.semester} on {new Date(selectedExamData.date).toLocaleDateString()} ({selectedExamData.time})
+                Semester {selectedExamData.semester} on {formatDay(selectedExamData.date)} ({selectedExamData.time})
               </p>
               <p className="text-blue-700 mt-2">
-                <strong>Eligible Students:</strong> {eligibleStudents.length} | 
+                <strong>Registered Students:</strong> {registrations.length} | 
                 <strong> Current Allocations:</strong> {allocations.length}
               </p>
             </div>
+
+            {registrations.length > 0 && (
+              <details className="p-4 bg-gray-50 rounded-lg">
+                <summary className="cursor-pointer font-medium text-gray-800">
+                  Show registered students ({registrations.length})
+                </summary>
+                <ul className="mt-3 max-h-72 overflow-y-auto divide-y divide-gray-200">
+                  {registrations.map((registration) => (
+                    <li key={registration._id} className="flex items-center justify-between gap-4 py-2 text-sm">
+                      <span className="text-gray-700">
+                        <span className="font-mono-tabular text-[13px]">{registration.student.regNo}</span> · {registration.student.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeRegistration(registration)}
+                        aria-label={`Remove ${registration.student.name} from this exam`}
+                        className="px-2 py-1 text-red-700 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
 
             {checkingAvailability ? (
               <div className="p-4 bg-gray-50 rounded-lg">
@@ -700,7 +669,7 @@ const eligibleStudents = students.filter(student => {
                       {roomAvailability.availableRooms.rooms.filter(r => r.room_type === selectedRoomType).length}
                     </strong> {selectedRoomType}s available
                   </p>
-                  <p className="text-green-600 text-sm">
+                  <p className="text-green-800 text-sm">
                     Total Capacity: {
                       roomAvailability.availableRooms.rooms
                         .filter(r => r.room_type === selectedRoomType)
@@ -719,7 +688,7 @@ const eligibleStudents = students.filter(student => {
                       {roomAvailability.occupiedRooms.rooms.filter(r => r.room_type === selectedRoomType).length}
                     </strong> {selectedRoomType}s occupied
                   </p>
-                  <p className="text-red-600 text-sm">
+                  <p className="text-red-800 text-sm">
                     Capacity Used: {
                       roomAvailability.occupiedRooms.rooms
                         .filter(r => r.room_type === selectedRoomType)
@@ -736,10 +705,10 @@ const eligibleStudents = students.filter(student => {
                   <AlertTriangle className="h-5 w-5 text-yellow-600" />
                   <h4 className="font-semibold text-yellow-800">Conflicting Exams</h4>
                 </div>
-                <p className="text-yellow-700 mb-2">
+                <p className="text-yellow-800 mb-2">
                   The following exams are scheduled at the same time:
                 </p>
-                <ul className="text-yellow-600 text-sm space-y-1">
+                <ul className="text-yellow-800 text-sm space-y-1">
                   {roomAvailability.conflictingExams.map((exam, index) => (
                     <li key={index}>
                       • {exam.subject} - {exam.department} Sem {exam.semester}
@@ -754,16 +723,16 @@ const eligibleStudents = students.filter(student => {
                 exam={selectedExamData}
                 otherExams={roomAvailability.conflictingExams}
                 roomType={selectedRoomType}
-                onDone={() => Promise.all([fetchData(), fetchAllocationsForExam(), checkRoomAvailabilityForExam()])}
+                onDone={() => Promise.all([fetchData(), fetchRegistrationsForExam(), fetchAllocationsForExam(), checkRoomAvailabilityForExam()])}
               />
             )}
 
-            {eligibleStudents.length === 0 && (
+            {registrations.length === 0 && (
               <div className="p-4 bg-red-50 rounded-lg border-l-4 border-red-500">
                 <div className="flex items-center space-x-2">
-                  <AlertTriangle className="h-5 w-5 text-red-600" />
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" />
                   <p className="text-red-800 font-medium">
-                    No eligible students found for this exam. Please check if student data includes the correct subject ({selectedExamData.subject}) and subject code ({selectedExamData.subjectCode}).
+                    No students are registered for this exam. Upload students with subject code {selectedExamData.subjectCode} and this exam's date.
                   </p>
                 </div>
               </div>
@@ -784,8 +753,8 @@ const eligibleStudents = students.filter(student => {
       </div>
 
       {allocations.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-lg p-6">
-          <h2 className="text-2xl font-bold text-gray-800 mb-6">Seat Allocations</h2>
+        <div className="ui-card p-4 sm:p-6">
+          <h2 className="section-title mb-6">Seat Allocations</h2>
           
           {Object.entries(
             allocations.reduce((acc, allocation) => {
@@ -809,28 +778,29 @@ const eligibleStudents = students.filter(student => {
 
             return (
               <div key={roomNo} className="mb-8">
-                <div className="flex items-center space-x-2 mb-4">
-                  <Building2 className="h-5 w-5 text-indigo-600" />
-                  <h3 className="text-xl font-bold text-gray-800">Room {roomNo}</h3>
-                  <span className="px-2 py-1 bg-indigo-100 text-indigo-800 rounded-full text-sm">
+                <div className="flex flex-wrap items-center gap-2 mb-4">
+                  <Building2 className="h-5 w-5 text-[#1e3a8a]" />
+                  <h3 className="text-base font-medium text-[#111827]">Room {roomNo}</h3>
+                  <span className="px-2 py-0.5 bg-blue-50 text-[#1e3a8a] border border-blue-200/80 rounded-md text-xs">
                     {sortedAllocations.length} students
                   </span>
-                  <span className="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-sm">
-                    Block {sortedAllocations[0].room.block}
+                  <span className="px-2 py-0.5 bg-[#eceff4] text-[#111827] border border-gray-900/8 rounded-md text-xs">
+                    {blockName(sortedAllocations[0].room.block)}
                   </span>
-                  <span className="px-2 py-1 bg-gray-100 text-gray-800 rounded-full text-sm">
+                  <span className="px-2 py-0.5 bg-[#eceff4] text-[#111827] border border-gray-900/8 rounded-md text-xs">
                     Floor {sortedAllocations[0].room.floor_no}
                   </span>
-                  <span className="px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-sm">
+                  <span className="px-2 py-0.5 bg-[#eceff4] text-[#111827] border border-gray-900/8 rounded-md text-xs">
                     {sortedAllocations[0].room.room_type}
                   </span>
                 </div>
                 
                 <div className="overflow-x-auto">
-                  <table className="w-full">
+                  {/* Small screens: names stay on one line and the seat stays in view while the table scrolls. */}
+                  <table className="w-full max-md:whitespace-nowrap">
                     <thead className="bg-gray-50">
                       <tr>
-                        <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Seat No</th>
+                        <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700 max-md:sticky max-md:left-0 max-md:bg-gray-50">Seat No</th>
                         <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Student Name</th>
                         <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Register Number</th>
                         <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Department</th>
@@ -840,11 +810,11 @@ const eligibleStudents = students.filter(student => {
                     <tbody className="divide-y divide-gray-200">
                       {sortedAllocations.map((allocation) => (
                         <tr key={allocation._id} className="hover:bg-gray-50">
-                          <td className="px-4 py-3 font-medium">
+                          <td className="px-4 py-3 font-medium max-md:sticky max-md:left-0 max-md:bg-white">
                             {allocation.seatNumber}
                           </td>
                           <td className="px-4 py-3">{allocation.student.name}</td>
-                          <td className="px-4 py-3 font-mono">{allocation.student.regNo}</td>
+                          <td className="px-4 py-3 font-mono-tabular text-[13px]">{allocation.student.regNo}</td>
                           <td className="px-4 py-3">{allocation.student.department}</td>
                           <td className="px-4 py-3">
                             {allocation.exam.subject} ({allocation.exam.subjectCode})
@@ -861,9 +831,9 @@ const eligibleStudents = students.filter(student => {
       )}
 
       {showUploadModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl p-8 w-full max-w-md">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">Upload Student Data</h2>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl p-6 w-full max-w-md">
+            <h2 className="section-title mb-6">Upload Student Data</h2>
             
             <div className="space-y-4">
               <div className="p-4 bg-yellow-50 rounded-lg">
@@ -871,8 +841,8 @@ const eligibleStudents = students.filter(student => {
                   <AlertTriangle className="h-5 w-5 text-yellow-600" />
                   <p className="text-yellow-800 font-medium">Important</p>
                 </div>
-                <p className="text-yellow-700 text-sm mt-2">
-                  Please ensure your Excel file has the correct format with columns: name, regNo, department, semester, <strong>subject, subjectCode</strong>, examDate, type.
+                <p className="text-yellow-800 text-sm mt-2">
+                  Please ensure your Excel file has the correct format with columns: name, regNo, department, semester, <strong>subject, subjectCode</strong>, examDate, type. Use one row per exam, so a student with five exams has five rows. Add the exam schedules first.
                 </p>
               </div>
               
@@ -880,14 +850,14 @@ const eligibleStudents = students.filter(student => {
                 type="file"
                 accept=".xlsx,.xls"
                 onChange={handleFileUpload}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a] focus:border-transparent"
                 key={Date.now()}
               />
               
               <div className="flex space-x-4 pt-4">
                 <button
                   onClick={() => setShowUploadModal(false)}
-                  className="flex-1 bg-gray-300 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-400 transition-colors"
+                  className="flex-1 btn btn-plain"
                   disabled={uploading}
                 >
                   Cancel
