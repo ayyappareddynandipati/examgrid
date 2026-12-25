@@ -1,6 +1,8 @@
 import Room from '../models/Room.js';
 import { InputError, sendError } from '../utils/sendError.js';
 
+const cleanRoomNo = (value) => String(value ?? '').trim().toUpperCase();
+
 
 export const getAllRooms = async (req, res) => {
   try {
@@ -29,7 +31,7 @@ export const getRoomById = async (req, res) => {
 
 export const createRoom = async (req, res) => {
   try {
-    const room = new Room(req.body);
+    const room = new Room({ ...req.body, room_no: cleanRoomNo(req.body.room_no) });
     const savedRoom = await room.save();
     res.status(201).json(savedRoom);
   } catch (error) {
@@ -45,9 +47,11 @@ export const createRoom = async (req, res) => {
 
 export const updateRoom = async (req, res) => {
   try {
+    const changes = { ...req.body };
+    if ('room_no' in changes) changes.room_no = cleanRoomNo(changes.room_no);
     const room = await Room.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      changes,
       { new: true, runValidators: true }
     );
     if (!room) {
@@ -56,7 +60,11 @@ export const updateRoom = async (req, res) => {
     res.json(room);
   } catch (error) {
     console.error('Error updating room:', error);
-    sendError(res, error);
+    if (error.code === 11000) {
+      res.status(400).json({ message: 'Room number already exists' });
+    } else {
+      sendError(res, error);
+    }
   }
 };
 
@@ -84,7 +92,7 @@ export const bulkCreateRooms = async (req, res) => {
     const rooms = req.body;
 
     const formattedRooms = rooms.map(r => {
-      const room_no = String(r.room_no || '').trim();
+      const room_no = cleanRoomNo(r.room_no);
       const block = String(r.block || '').trim();
       const floor_no = Number(r.floor_no);
       const capacity = Number(r.capacity);
@@ -96,6 +104,9 @@ export const bulkCreateRooms = async (req, res) => {
       }
       if (!['classroom', 'lab', 'drawinghall'].includes(room_type)) {
         throw new InputError(`Room ${room_no}: room_type must be classroom, lab or drawing hall`);
+      }
+      if (floor_no < 0) {
+        throw new InputError(`Room ${room_no}: floor must be 0 (ground floor) or more`);
       }
 
       return {
@@ -113,16 +124,24 @@ export const bulkCreateRooms = async (req, res) => {
       room_no: { $in: formattedRooms.map(r => r.room_no) }
     }).select('room_no');
 
-    const existingRoomSet = new Set(existingRoomNos.map(r => r.room_no));
-
-    const newRooms = formattedRooms.filter(r => !existingRoomSet.has(r.room_no));
+    // Skip rooms that already exist, and repeats inside this file.
+    const seen = new Set(existingRoomNos.map(r => r.room_no));
+    const duplicates = new Set();
+    const newRooms = formattedRooms.filter(({ room_no }) => {
+      if (seen.has(room_no)) {
+        duplicates.add(room_no);
+        return false;
+      }
+      seen.add(room_no);
+      return true;
+    });
 
     const savedRooms = await Room.insertMany(newRooms, { ordered: false });
 
     res.status(201).json({
       message: `${savedRooms.length} new rooms created successfully`,
       skipped: formattedRooms.length - savedRooms.length,
-      duplicates: [...existingRoomSet],
+      duplicates: [...duplicates],
       rooms: savedRooms
     });
 

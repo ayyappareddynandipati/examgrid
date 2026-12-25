@@ -28,16 +28,10 @@ export const formatDay = (value) => new Date(value).toLocaleDateString('en-GB', 
 
 export const currentSession = () => (new Date().getHours() < 14 ? 'FN' : 'AN');
 
-// Session times in India time, as printed on the hall ticket.
-const SESSION_HOURS = { FN: ['09:00', '12:00'], AN: ['14:00', '17:00'] };
+// Lives in the backend folder because the server uses it too and is deployed without src.
+import { attendanceClosed, examStatus } from '../../backend/utils/examStatus.js';
 
-// 'Upcoming', 'Ongoing' or 'Completed'. The same on every page and in every time zone.
-export const examStatus = ({ date, time }, now = new Date()) => {
-  const at = (hour) => new Date(`${new Date(date).toISOString().slice(0, 10)}T${hour}:00+05:30`);
-  const [start, end] = SESSION_HOURS[time] ?? SESSION_HOURS.FN;
-  if (now < at(start)) return 'Upcoming';
-  return now < at(end) ? 'Ongoing' : 'Completed';
-};
+export { attendanceClosed, examStatus };
 
 export const EXAM_STATUS_CLASS = {
   Upcoming: 'bg-blue-50 text-[#1e3a8a] border-blue-200',
@@ -54,6 +48,12 @@ export const pickExam = (exams) => {
     .sort((a, b) => a.at.localeCompare(b.at));
   return (sorted.find((item) => item.at >= now) ?? sorted.at(-1))?.exam ?? null;
 };
+
+// The latest exam of an earlier day, which has its marks. Without one, the same as pickExam.
+export const pickFinishedExam = (exams) =>
+  exams
+    .filter((exam) => exam.date.slice(0, 10) < todayISO() && examStatus(exam) === 'Completed')
+    .sort((a, b) => b.date.localeCompare(a.date) || a.time.localeCompare(b.time))[0] ?? pickExam(exams);
 
 export const timeAgo = (value) => {
   const mins = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));

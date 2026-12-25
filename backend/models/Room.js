@@ -1,14 +1,18 @@
 import mongoose from 'mongoose';
 
 const roomSchema = new mongoose.Schema({
+  // "g001" and " G001 " are both stored as "G001", so the unique index catches them.
   room_no: {
     type: String,
     required: true,
+    trim: true,
+    uppercase: true,
     unique: true
   },
   floor_no: {
     type: Number,
-    required: true
+    required: true,
+    min: [0, 'Floor must be 0 (ground floor) or more']
   },
   block: {
     type: String,

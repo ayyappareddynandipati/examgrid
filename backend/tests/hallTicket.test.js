@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
 import { todayIn } from '../utils/dates.js';
 
-const DAY = todayIn(); // invigilators can mark attendance only on the exam day
+const DAY = todayIn(); // invigilators can mark attendance only during the session
 const NEXT_DAY = new Date(Date.parse(`${DAY}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
 let srv;
 const s = { exams: {}, rooms: {} };
@@ -24,7 +24,7 @@ const scan = (code, { token = s.fac1, date = DAY, time = 'FN' } = {}) =>
   call('POST', '/api/attendance/scan', { token, body: { code, date, time } });
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({}, { clock: '10:00' });
   s.admin = await srv.login('admin', 'admin', 'admin');
   await post('/api/rooms/bulk', ['R1', 'R2'].map((room_no) => ({ room_no, floor_no: 1, block: 'BG', capacity: 10, room_type: 'classroom' })));
   for (const room of (await call('GET', '/api/rooms', { token: s.admin })).data) s.rooms[room.room_no] = room._id;

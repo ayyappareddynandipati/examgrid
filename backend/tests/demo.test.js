@@ -1,6 +1,8 @@
 // Daily demo refresh: POST /api/demo/refresh rebuilds the demo exams around today.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
+import { refreshDemoData } from '../utils/demoData.js';
 import { startServer } from './helpers.js';
 import { todayIn } from '../utils/dates.js';
 
@@ -14,8 +16,10 @@ before(async () => {
     startServer({ DEMO_REFRESH_KEY: '' }),
   ]);
   s.admin = await s.login('admin', 'admin', 'admin');
+  await mongoose.connect(s.mongoUri);
 });
 after(async () => {
+  await mongoose.disconnect();
   await Promise.all([s?.stop(), off?.stop()]);
 });
 
@@ -46,17 +50,20 @@ test('refresh builds the demo around today', async () => {
   const r = await refresh(KEY);
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.today, TODAY);
-  assert.equal(r.data.exams, 5);
+  assert.equal(r.data.exams, 6);
   assert.equal(r.data.seats, r.data.students);
 
   const exams = (await s.call('GET', '/api/exam-schedules', { token: s.admin })).data;
   const list = Array.isArray(exams) ? exams : exams.data;
   const byCode = Object.fromEntries(list.map((e) => [e.subjectCode, e]));
   assert.ok(byCode.ME201, 'other exam kept');
+  assert.equal(byCode.CS304.date.slice(0, 10), addDays(-1));
   assert.equal(byCode.CS301.date.slice(0, 10), TODAY);
   assert.equal(byCode.CS302.date.slice(0, 10), TODAY);
   assert.equal(byCode.CS303.date.slice(0, 10), addDays(1));
   assert.equal(byCode.EC302.date.slice(0, 10), addDays(2));
+  const today = list.filter((e) => e.date.slice(0, 10) === TODAY).map((e) => e.time);
+  assert.deepEqual(today, ['FN', 'FN', 'AN'], 'forenoon comes before afternoon');
 });
 
 test('today forenoon is a mixed session with no same-paper neighbours', async () => {
@@ -94,15 +101,26 @@ test('demo logins see today\'s exam', async () => {
   assert.ok(duty.data.summary.totalStudents > 0);
 });
 
-test('both sessions today already have attendance, so no demo page is empty', async () => {
-  for (const time of ['FN', 'AN']) {
-    const { summary } = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=${time}`, { token: s.admin })).data;
-    assert.ok(summary.absent > 0, `${time} absent`);
-    assert.ok(summary.malpractice > 0, `${time} malpractice`);
-    // The demo student is left unmarked, so their hall ticket can still be scanned.
-    assert.equal(summary.students - summary.marked, 1, `${time} not marked`);
-    const counts = await s.call('POST', '/api/send-mails/counts', { token: s.admin, body: { examDate: TODAY, examTime: time } });
-    assert.equal(counts.data.absentees, summary.absent);
+test('only sessions that have started get attendance and malpractice marks', async () => {
+  const board = async (day, time) => (await s.call('GET', `/api/exam-day/board?date=${day}&time=${time}`, { token: s.admin })).data.summary;
+  for (const [clock, started] of [['00:10', []], ['08:59', []], ['09:00', ['FN']], ['13:59', ['FN']], ['14:00', ['FN', 'AN']]]) {
+    await refreshDemoData(TODAY, new Date(`${TODAY}T${clock}:00+05:30`));
+    for (const time of ['FN', 'AN']) {
+      const summary = await board(TODAY, time);
+      if (started.includes(time)) {
+        assert.ok(summary.absent > 0, `${clock} ${time} absent`);
+        assert.ok(summary.malpractice > 0, `${clock} ${time} malpractice`);
+        // The demo student is left unmarked, so their hall ticket can still be scanned.
+        assert.equal(summary.students - summary.marked, 1, `${clock} ${time} not marked`);
+      } else {
+        assert.deepEqual([summary.marked, summary.absent, summary.malpractice], [0, 0, 0], `${clock} ${time}`);
+      }
+      const counts = await s.call('POST', '/api/send-mails/counts', { token: s.admin, body: { examDate: TODAY, examTime: time } });
+      assert.equal(counts.data.absentees, summary.absent);
+    }
+    assert.equal((await board(addDays(1), 'FN')).marked, 0, `${clock} tomorrow`);
+    const finished = await board(addDays(-1), 'AN');
+    assert.deepEqual([finished.marked, finished.absent, finished.malpractice], [17, 1, 1], `${clock} yesterday`);
   }
 });
 
@@ -111,7 +129,7 @@ test('running it again replaces the demo instead of adding to it', async () => {
   const before = (await s.call('GET', '/api/allocations', { token: s.admin })).data.length;
   const r = await refresh(KEY);
   assert.equal(r.status, 200);
-  assert.equal(r.data.removedOldExams, 5);
+  assert.equal(r.data.removedOldExams, 6);
   assert.equal((await s.call('GET', '/api/allocations', { token: s.admin })).data.length, before);
 
   const board = (await s.call('GET', `/api/exam-day/board?date=${TODAY}&time=FN`, { token: s.admin })).data;
@@ -148,6 +166,27 @@ test('demo admin gets a staff list with faculty and lab staff, so Smart Allocate
   assert.deepEqual(data.map((p) => [p.facultyId, p.designation]), [
     ['FAC001', 'faculty'], ['FAC002', 'faculty'], ['FAC003', 'faculty'], ['LAB001', 'lab technician'],
   ]);
+});
+
+test('an older login without a designation: LAB001 still counts as a lab technician', async () => {
+  const logins = s.db.collection('invigilators');
+  await logins.updateMany({}, { $unset: { designation: '' } });
+  const { data } = await s.call('GET', '/api/faculty-allocations/staff', { token: s.admin });
+  assert.deepEqual(data.map((p) => p.designation), ['faculty', 'faculty', 'faculty', 'lab technician']);
+  await refreshDemoData(TODAY);
+  assert.equal((await logins.findOne({ userId: 'LAB001' })).designation, 'lab technician');
+});
+
+test('the demo sees only demo accounts, never the real admin', async () => {
+  await s.addUser('student', 'REAL01', 'Real Student', 'secret-pass-1');
+  const demo = await s.login('admin', 'demo-admin', 'pass123');
+  const ids = async (token, query = '') =>
+    (await s.call('GET', `/api/auth/export-users${query}`, { token })).data.users.map((u) => u.userId).sort();
+  assert.deepEqual(await ids(demo), ['CS24001', 'CS24010', 'FAC001', 'FAC002', 'FAC003', 'LAB001', 'demo-admin']);
+  assert.deepEqual(await ids(demo, '?role=admin'), ['demo-admin']);
+  assert.deepEqual(await ids(demo, '?role=student'), ['CS24001', 'CS24010']);
+  const all = await ids(s.admin);
+  assert.ok(all.includes('admin') && all.includes('REAL01'), 'the real admin still sees everyone');
 });
 
 test('demo admin cannot change anything', async () => {

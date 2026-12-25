@@ -2,13 +2,13 @@
 // the room, but it covers every paper written there in that session.
 import FacultyAllocation from '../models/FacultyAllocation.js';
 import SeatAllocation from '../models/SeatAllocation.js';
-import { todayIn, toUtcDay } from './dates.js';
+import { attendanceClosed } from './examStatus.js';
 import { sessionKey } from './registrations.js';
 
 /**
  * Checks that this invigilator may mark this student now: the student sits in
- * their room, in their session, and it is the exam day in India.
- * @returns {Promise<{ duty: object } | { error: string }>}
+ * their room, in their session, and attendance is open.
+ * @returns {Promise<{ duty: object } | { error: string, status: number }>}
  */
 export async function findMarkingDuty(facultyId, studentId, exam) {
   const seat = await SeatAllocation.findOne({ student: studentId, exam: exam._id }, 'room').lean();
@@ -16,11 +16,9 @@ export async function findMarkingDuty(facultyId, studentId, exam) {
     ? await FacultyAllocation.find({ facultyId: String(facultyId), room: seat.room }).populate('exam', 'date time').lean()
     : [];
   const duty = duties.find((d) => d.exam && sessionKey(d.exam) === sessionKey(exam));
-  if (!duty) return { error: 'This student is not in your room for this exam' };
-  if (toUtcDay(exam.date).toISOString().slice(0, 10) !== todayIn('Asia/Kolkata')) {
-    return { error: 'Attendance can be changed only on the exam day. Ask the exam cell.' };
-  }
-  return { duty };
+  if (!duty) return { error: 'This student is not in your room for this exam', status: 403 };
+  const closed = attendanceClosed(exam);
+  return closed ? { error: closed, status: 400 } : { duty };
 }
 
 const isLabStaff = (duty) => /lab|technician/i.test(duty.designation || '');

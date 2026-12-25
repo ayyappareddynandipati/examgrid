@@ -43,6 +43,7 @@ const ManageRooms = () => {
     e.preventDefault();
     const numericData = {
       ...formData,
+      room_no: formData.room_no.trim().toUpperCase(),
       capacity: Number(formData.capacity),
       floor_no: Number(formData.floor_no),
     };
@@ -128,8 +129,12 @@ const ManageRooms = () => {
         room_type: String(row.room_type).toLowerCase().replace(/\s+/g, ''),
       }));
 
-      await axios.post(`${import.meta.env.VITE_API_URL}/api/rooms/bulk`, rows);
-      showToast('Rooms uploaded successfully!', 'success');
+      const { data: result } = await axios.post(`${import.meta.env.VITE_API_URL}/api/rooms/bulk`, rows);
+      if (result.duplicates.length) {
+        showToast(`${result.message}. Skipped duplicates: ${result.duplicates.join(', ')}`, 'warning');
+      } else {
+        showToast('Rooms uploaded successfully!', 'success');
+      }
       fetchRooms();
     } catch (error) {
       console.error('Error uploading rooms:', error);
@@ -290,7 +295,7 @@ const ManageRooms = () => {
                   type="text"
                   value={formData.room_no}
                   onChange={(e) => setFormData({ ...formData, room_no: e.target.value })}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
+                  className="uppercase w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
                 />
               </Field>
 
@@ -310,6 +315,7 @@ const ManageRooms = () => {
               <Field name="floor_no" label="Floor Number" required>
                 <input
                   type="number"
+                  min="0"
                   value={formData.floor_no}
                   onChange={(e) => setFormData({ ...formData, floor_no: e.target.value })}
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"

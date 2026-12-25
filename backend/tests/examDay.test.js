@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
 import { todayIn } from '../utils/dates.js';
 
-const DATE = todayIn(); // invigilators can mark attendance only on the exam day
+const DATE = todayIn(); // invigilators can mark attendance only during the session
 const Q = `date=${DATE}&time=FN`;
 let srv;
 const s = {};
 const call = (...a) => srv.call(...a);
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({}, { clock: '10:00' });
   s.admin = await srv.login('admin', 'admin', 'admin');
   await srv.addUser('invigilator', 'FAC001', 'Dr. One', 'p1');
   await srv.addUser('invigilator', 'FAC002', 'Dr. Two', 'p2');

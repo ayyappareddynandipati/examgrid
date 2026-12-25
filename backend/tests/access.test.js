@@ -1,5 +1,5 @@
 // Who may read and change what: invigilators work only with the students in their
-// own room and session, on the exam day; students see no duties or staff emails.
+// own room and session, while attendance is open; students see no duties or staff emails.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
@@ -34,7 +34,7 @@ const report = (token, seat) => call('POST', '/api/attendance/report-malpractice
 const saved = () => srv.db.collection('attendances').countDocuments();
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({}, { clock: '10:00' });
   s.admin = await srv.login('admin', 'admin', 'admin');
   for (const [role, id] of [['invigilator', 'FAC001'], ['invigilator', 'FAC002'], ['student', 'S1']]) {
     await srv.addUser(role, id, id, PASSWORD);
@@ -89,8 +89,8 @@ test('an invigilator cannot mark or report a student in another room', async () 
 test('an invigilator cannot mark or report on any day but the exam day', async () => {
   for (const key of ['CS300', 'CS303']) {
     for (const r of [await mark(s.fac1, s.seats[key][0]), await report(s.fac1, s.seats[key][0])]) {
-      assert.equal(r.status, 403, key);
-      assert.match(r.data.message, /exam day/);
+      assert.equal(r.status, 400, key);
+      assert.match(r.data.message, /^Attendance (opens|closed) at/);
     }
   }
   assert.equal(await saved(), 0);
@@ -108,7 +108,35 @@ test('ids that are not ids are refused', async () => {
   assert.equal((await mark(s.fac1, s.seats.CS301[0], { examId: 'x' })).status, 400);
 });
 
-test('on the exam day an invigilator marks and reports the students in their own room', async () => {
+test('an invigilator can mark and report only from 30 minutes before the session until it ends', async () => {
+  const [seat] = s.seats.CS301;
+  const both = async () => [await mark(s.fac1, seat), await report(s.fac1, seat)];
+  for (const [clock, message] of [
+    ['01:30', 'Attendance opens at 8:30 AM, 30 minutes before the exam'],
+    ['08:29', 'Attendance opens at 8:30 AM, 30 minutes before the exam'],
+    ['12:00', 'Attendance closed at 12:00 PM. Ask the exam cell to change it.'],
+  ]) {
+    await srv.setClock(clock);
+    for (const r of await both()) assert.deepEqual([r.status, r.data.message], [400, message], clock);
+  }
+  assert.equal(await saved(), 0);
+
+  for (const clock of ['08:30', '11:58']) {
+    await srv.setClock(clock);
+    for (const r of await both()) assert.equal(r.status, 200, `${clock} ${JSON.stringify(r.data)}`);
+  }
+  await srv.db.collection('attendances').deleteMany({});
+  await srv.setClock('10:00');
+});
+
+test('asking the exam cell for help works before attendance opens', async () => {
+  await srv.setClock('01:30');
+  const r = await call('POST', '/api/exam-day/alerts', { token: s.fac1, body: { date: TODAY, time: 'FN', type: 'other', note: 'Room locked' } });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  await srv.setClock('10:00');
+});
+
+test('while attendance is open an invigilator marks and reports the students in their own room', async () => {
   const [seat] = s.seats.CS301;
   const marked = await mark(s.fac1, seat, { facultyName: 'Somebody Else' });
   assert.equal(marked.status, 200, JSON.stringify(marked.data));

@@ -39,9 +39,9 @@ Use a local install or a MongoDB Atlas cluster. Saving seats and room swaps "com
 
 ## Daily demo refresh
 
-Set `DEMO_REFRESH_KEY` to a long random value. Have a scheduler such as cron-job.org send `POST /api/demo/refresh` once a day with the header `X-Demo-Key: <that value>`. Without the key the route answers 404.
+Set `DEMO_REFRESH_KEY` to a long random value. Have a scheduler such as cron-job.org send `POST /api/demo/refresh` with the header `X-Demo-Key: <that value>` three times a day, India time: 00:10, 09:05 and 14:05. Without the key the route answers 404.
 
-It rebuilds only the demo exams (CS301, EC301, CS302, CS303, EC302) around today's date, with seats, duties and sample attendance. It also resets the demo rooms and logins. Other exams are not touched.
+It rebuilds only the demo exams (CS304, CS301, EC301, CS302, CS303, EC302) around today's date, with seats, duties and sample attendance. Only sessions that have already started get attendance and malpractice marks, so the 09:05 and 14:05 runs add them to today's sessions. Yesterday's session (CS304) always has them. It also resets the demo rooms and logins. Other exams are not touched.
 
 Demo logins are read-only, and their password can't be changed. Do not keep real student data in a database that has public demo logins.
 

@@ -367,7 +367,7 @@ const downloadExams = () => downloadExcel(filteredExams, 'exam_schedules.xlsx', 
                   <td className="px-6 py-4">{exam.department}</td>
                   <td className="px-6 py-4">{exam.semester}</td>
                   <td className="px-6 py-4">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                    <span className={`px-2 py-1 rounded-full text-xs capitalize font-medium ${
                       exam.type === 'regular' ? 'bg-green-100 text-green-800' : 'bg-orange-100 text-orange-800'
                     }`}>
                       {exam.type}

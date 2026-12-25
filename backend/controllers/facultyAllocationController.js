@@ -143,8 +143,10 @@ export const deleteFacultyAllocation = async (req, res) => {
 /**
  * Staff who can be given duties: everyone with an invigilator login. The login
  * has no email, and older ones have no designation, so both can come from the
- * person's latest duty.
+ * person's latest duty. Without a duty, an ID like LAB001 means a lab technician.
  */
+const designationFromId = (userId) => (/^LAB\d/i.test(userId) ? 'lab technician' : 'faculty');
+
 export const getStaff = async (req, res) => {
   try {
     const [logins, duties] = await Promise.all([
@@ -157,7 +159,7 @@ export const getStaff = async (req, res) => {
       return {
         facultyId: userId,
         facultyName: name,
-        designation: (designation ?? duty?.designation ?? 'faculty').toLowerCase(),
+        designation: (designation ?? duty?.designation ?? designationFromId(userId)).toLowerCase(),
         email: duty?.email ?? '',
       };
     }));

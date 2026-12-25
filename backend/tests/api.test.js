@@ -83,6 +83,58 @@ test('room bulk upload accepts ground floor and "Drawing Hall"', async () => {
   assert.equal(rooms.find((x) => x.room_no === 'DH1')?.room_type, 'drawinghall');
 });
 
+test('room numbers that differ only in capitals or spaces are the same room', async () => {
+  const token = s.admin;
+  const room = (room_no, floor_no = 0) => ({ room_no, floor_no, block: 'BG', capacity: 20, room_type: 'classroom' });
+  const rooms = async () => (await call('GET', '/api/rooms', { token })).data;
+  const before = await rooms();
+
+  for (const same of ['g001', ' G001 ']) {
+    const r = await call('POST', '/api/rooms', { token, body: room(same) });
+    assert.deepEqual([r.status, r.data.message], [400, 'Room number already exists'], same);
+  }
+  const a101 = before.find((r) => r.room_no === 'A101');
+  const renamed = await call('PUT', `/api/rooms/${a101._id}`, { token, body: { room_no: 'g001' } });
+  assert.deepEqual([renamed.status, renamed.data.message], [400, 'Room number already exists']);
+
+  // A101 exists already; Z101 is new but is in the file twice.
+  const upload = await call('POST', '/api/rooms/bulk', { token, body: [room('a101'), room('Z101'), room(' z101')] });
+  assert.equal(upload.status, 201);
+  assert.deepEqual([upload.data.rooms.map((r) => r.room_no), upload.data.skipped, upload.data.duplicates], [['Z101'], 2, ['A101', 'Z101']]);
+
+  // Saved in capitals, on create and on update.
+  const z101 = upload.data.rooms[0]._id;
+  assert.equal((await call('PUT', `/api/rooms/${z101}`, { token, body: { room_no: ' z102 ' } })).data.room_no, 'Z102');
+  const kept = await call('PUT', `/api/rooms/${z101}`, { token, body: { capacity: 25 } });
+  assert.deepEqual([kept.data.room_no, kept.data.capacity], ['Z102', 25]);
+
+  await srv.db.collection('rooms').deleteOne({ room_no: 'Z102' });
+  assert.equal((await rooms()).length, before.length);
+});
+
+test('an upload with "A101" and "a101" saves only one', async () => {
+  const saved = await srv.db.collection('rooms').findOneAndDelete({ room_no: 'A101' });
+  const body = ['A101', 'a101'].map((room_no) => ({ room_no, floor_no: 1, block: 'BG', capacity: 30, room_type: 'classroom' }));
+  const r = await call('POST', '/api/rooms/bulk', { token: s.admin, body });
+  assert.deepEqual([r.status, r.data.rooms.length, r.data.skipped, r.data.duplicates], [201, 1, 1, ['A101']]);
+  assert.equal(await srv.db.collection('rooms').countDocuments({ room_no: /^a101$/i }), 1);
+  await srv.db.collection('rooms').deleteOne({ room_no: 'A101' });
+  await srv.db.collection('rooms').insertOne(saved);
+});
+
+test('a floor below the ground floor is refused', async () => {
+  const token = s.admin;
+  const room = { room_no: 'N1', floor_no: -2, block: 'BG', capacity: 20, room_type: 'classroom' };
+  const g001 = (await call('GET', '/api/rooms', { token })).data.find((r) => r.room_no === 'G001');
+  for (const [method, url, body] of [
+    ['POST', '/api/rooms', room], ['POST', '/api/rooms/bulk', [room]], ['PUT', `/api/rooms/${g001._id}`, { floor_no: -2 }],
+  ]) {
+    const r = await call(method, url, { token, body });
+    assert.equal(r.status, 400, `${method} ${url}`);
+    assert.match(r.data.message, /floor must be 0/i);
+  }
+});
+
 test('admin creates two exams in the same session', async () => {
   const os = await call('POST', '/api/exam-schedules', {
     token: s.admin,
@@ -227,7 +279,8 @@ test('warm-up is public and shows no data; totals are for the admin', async () =
 test('no debug details are sent', async () => {
   assert.equal((await call('GET', '/api/attendance/debug/FAC001', { token: s.admin })).status, 404);
   const noDuty = await call('GET', '/api/attendance/invigilator/FAC002', { token: s.admin });
-  assert.equal(noDuty.status, 404);
+  assert.equal(noDuty.status, 200);
+  assert.equal(noDuty.data.noDuty, true);
   assert.ok(!('debug' in noDuty.data));
 });
 

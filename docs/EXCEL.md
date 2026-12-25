@@ -6,7 +6,7 @@ The first sheet of the workbook is read. Column names:
 
 | Upload | Columns |
 |---|---|
-| Rooms | `room_no`, `floor_no` (`0` = ground floor), `block`, `capacity`, `room_type` (`Classroom`, `Lab` or `Drawing Hall`) |
+| Rooms | `room_no`, `floor_no` (`0` = ground floor, no negative floors), `block`, `capacity`, `room_type` (`Classroom`, `Lab` or `Drawing Hall`) |
 | Exam schedules | `date`, `time` (`FN` or `AN`), `subject`, `subjectCode`, `department`, `semester`, `type` (`regular` or `supply`) |
 | Students | `name`, `regNo`, `department`, `semester`, `examDate`, plus `email`, `subject`, `subjectCode`, `type`, and `time` when a paper is held in both sessions of a day |
 | Users | `userId`, `name`, `password` (8 or more characters, only for the first sign-in), `role` (`student`, `invigilator` or `admin`) |

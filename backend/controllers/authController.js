@@ -225,6 +225,8 @@ export const addMultipleUsers = async (req, res) => {
 
 export const exportUsers = async (req, res) => {
   const role = req.query.role;
+  // Anyone can open the public demo, so it lists only the demo accounts.
+  const visible = req.user.readOnly ? { demo: true } : {};
 
   try {
     let users = [];
@@ -234,12 +236,12 @@ export const exportUsers = async (req, res) => {
       if (!Model) {
         return res.status(400).json({ msg: 'Invalid role specified' });
       }
-      users = await Model.find({}, '-password').lean();
+      users = await Model.find(visible, '-password').lean();
     } else {
       const [students, invigilators, admins] = await Promise.all([
-        Student.find({}, '-password').lean(),
-        Invigilator.find({}, '-password').lean(),
-        Admin.find({}, '-password').lean()
+        Student.find(visible, '-password').lean(),
+        Invigilator.find(visible, '-password').lean(),
+        Admin.find(visible, '-password').lean()
       ]);
 
       const withRole = (data, role) => data.map(user => ({ ...user, role }));

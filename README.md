@@ -30,7 +30,7 @@ The home page has one-click demo buttons. The demo is read-only, and its dates m
 - **Safe seat changes** – saved completely or not at all, with MongoDB transactions.
 - **Access rules on the server** – invigilators can mark only their own room, and only on the exam day.
 - **Excel in and out** – bulk uploads of rooms, exams, students, staff and logins.
-- **Tested** – 172 backend tests run the real server against a temporary MongoDB.
+- **Tested** – 180 backend tests run the real server against a temporary MongoDB.
 
 ## How it works
 
@@ -47,7 +47,7 @@ flowchart LR
 
 1. The admin adds rooms and exams, uploads students, then allocates seats and invigilators.
 2. Students see their room and seat, and download a hall ticket.
-3. On the exam day, invigilators scan tickets and mark attendance.
+3. On the exam day, invigilators scan tickets and mark attendance, from 30 minutes before the session until it ends.
 4. The exam cell follows every room on the live board and answers help requests.
 
 ## Tech stack

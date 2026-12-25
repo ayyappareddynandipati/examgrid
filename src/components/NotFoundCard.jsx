@@ -1,0 +1,46 @@
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Home } from 'lucide-react';
+
+const getSavedRole = () => {
+  try {
+    const saved = sessionStorage.getItem('authSession');
+    return saved ? JSON.parse(saved)?.role || null : null;
+  } catch {
+    return null;
+  }
+};
+
+// Shown for an unknown address: on its own page, or inside the admin dashboard.
+const NotFoundCard = () => {
+  const navigate = useNavigate();
+  const savedRole = getSavedRole();
+  const homePath = savedRole ? `/dashboard/${savedRole}` : '/';
+  const homeLabel = savedRole ? 'Back to Dashboard' : 'Back to Home';
+
+  return (
+    <div className="max-w-md w-full rounded-2xl border border-gray-900/8 bg-white p-8 text-center shadow-sm">
+      <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#1e3a8a]">404 Error</p>
+      <h1 className="mt-2 text-3xl font-bold tracking-tight">Page not found</h1>
+      <p className="mt-3 text-sm leading-relaxed text-[#4b5565]">
+        The page you are looking for doesn&apos;t exist or the URL may have been mistyped.
+      </p>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="inline-flex items-center gap-2 rounded-lg border border-gray-900/15 px-4 py-2.5 text-sm font-semibold text-[#111827] hover:bg-gray-50 transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4" /> Go back
+        </button>
+        <Link
+          to={homePath}
+          className="inline-flex items-center gap-2 rounded-lg bg-[#1e3a8a] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1e40af] transition-colors"
+        >
+          <Home className="h-4 w-4" /> {homeLabel}
+        </Link>
+      </div>
+    </div>
+  );
+};
+
+export default NotFoundCard;

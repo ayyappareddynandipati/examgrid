@@ -17,7 +17,7 @@
 
 - The assigned room, its papers and its seat chart. Each line of the chart is one real row of the room (A1–A10, B1–B10, …), and an empty seat stays empty. A desktop screen shows all ten seats; on phones and tablets only the chart scrolls sideways.
 - **Scan hall ticket** with the camera or a photo: shows the student's name and seat. Fake codes, other sessions and wrong rooms are refused with the reason.
-- Mark students present or absent and report malpractice, for their own room and only on the exam day. After that, only the admin can change a record.
+- Mark students present or absent and report malpractice, for their own room, from 30 minutes before the session until it ends. After that, only the admin can change a record.
 - Export the attendance report to Excel.
 - One-tap **help requests** to the exam cell, and a notice if the exam moves to another room.
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
 import { todayIn } from '../utils/dates.js';
 
-const DATE = todayIn(); // invigilators can mark attendance only on the exam day
+const DATE = todayIn(); // invigilators can mark attendance only during the session
 let srv;
 const s = {};
 const call = (...a) => srv.call(...a);
@@ -19,7 +19,7 @@ const statusOf = (data, regNo) => data.students.find((x) => x.student.regNo === 
 const counts = ({ summary }) => [summary.presentCount, summary.absentCount, summary.notMarkedCount];
 
 before(async () => {
-  srv = await startServer();
+  srv = await startServer({}, { clock: '10:00' });
   s.admin = await srv.login('admin', 'admin', 'admin');
   await post('/api/rooms/bulk', [{ room_no: 'R1', floor_no: 1, block: 'BG', capacity: 10, room_type: 'classroom' }]);
   const exam = (await post('/api/exam-schedules', {

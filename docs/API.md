@@ -26,7 +26,7 @@ Send the login token with every request: `Authorization: Bearer <token>`. Routes
 | | `POST /api/faculty-allocations/replace` (all duties of one session, saved completely or not at all) | admin |
 | | `POST /api/faculty-allocations`, `/notify`, `PUT` and `DELETE /:id` | admin |
 | Attendance | `GET /api/attendance/invigilator/:facultyId`, `/report/:facultyId` | admin, or that invigilator |
-| | `POST /api/attendance/mark-attendance`, `/report-malpractice` | admin at any time; an invigilator for their own room on the exam day |
+| | `POST /api/attendance/mark-attendance`, `/report-malpractice` | admin at any time; an invigilator for their own room, from 30 minutes before the session until it ends |
 | | `POST /api/attendance/scan` | invigilator on duty; looks up a ticket and saves nothing |
 | Exam day | `GET /api/exam-day/board`, `/swap-options`, `POST /swap`, `PATCH /alerts/:id` | admin |
 | | `POST /api/exam-day/alerts`, `GET /alerts/mine` | invigilator, admin |

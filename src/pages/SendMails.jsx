@@ -4,7 +4,7 @@ import { FiSend } from 'react-icons/fi';
 import { AiOutlineLoading3Quarters } from 'react-icons/ai';
 import { Calendar, Clock, BellRing, Users, AlertTriangle } from 'lucide-react';
 import { useToast } from './ToastProvider';
-import { pickExam } from '../utils/examDay';
+import { pickFinishedExam } from '../utils/examDay';
 import { demoSession } from '../utils/demoSession';
 
 const SendNotifications = () => {
@@ -18,13 +18,13 @@ const SendNotifications = () => {
   const [status, setStatus] = useState(() => (demoSession() ? 'choosing' : 'ready'));
   const { showToast } = useToast();
 
-  // The demo opens with an exam already chosen.
+  // The demo opens with a finished exam already chosen, so there is someone to notify.
   useEffect(() => {
     if (!demoSession()) return;
     axios
       .get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`)
       .then(({ data }) => {
-        const exam = pickExam(data);
+        const exam = pickFinishedExam(data);
         if (!exam) return setStatus('ready');
         setExamDate(exam.date.slice(0, 10));
         setExamTime(exam.time);

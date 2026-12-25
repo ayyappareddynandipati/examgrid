@@ -36,7 +36,7 @@ import InvigilatorHelp from '../components/InvigilatorHelp';
 import TicketScanner from '../components/TicketScanner';
 import { Form, Field } from '../components/Form';
 import { seatChart } from '../utils/seatChart';
-import { examStatus, pickExam, todayISO } from '../utils/examDay';
+import { attendanceClosed, examStatus, pickExam, todayISO } from '../utils/examDay';
 import { demoSession } from '../utils/demoSession';
 import { saveExcel } from '../utils/excel';
 import { useToast } from './ToastProvider'; 
@@ -75,6 +75,12 @@ const InvigilatorDashboard = ({ logout: propLogout, onLogin }) => {
   const [facultyStats, setFacultyStats] = useState({});
   const [recentActivity, setRecentActivity] = useState([]);
   const firstLoad = useRef(true);
+  // The clock moves on while the page is open, so attendance opens and closes by itself.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 15000);
+    return () => clearInterval(timer);
+  }, []);
 const {showToast} = useToast();
   const authSession = JSON.parse(sessionStorage.getItem('authSession') || '{}');
   const { userId: facultyId, name: facultyName } = authSession;
@@ -147,6 +153,25 @@ const {showToast} = useToast();
         }
       });
 
+      if (response.data.noDuty) {
+        // A demo visitor whose clock has no duty now is moved to the nearest one.
+        if (opening && demoSession()) {
+          const duties = await axios
+            .get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`, { params: { facultyId } })
+            .then((res) => res.data, () => []);
+          const exam = pickExam(duties.map((duty) => duty.exam));
+          if (exam && (exam.date.slice(0, 10) !== selectedDate || exam.time !== selectedTime)) {
+            moving = true;
+            setSelectedDate(exam.date.slice(0, 10));
+            setSelectedTime(exam.time);
+            return;
+          }
+        }
+        setError(response.data.message);
+        setInvigilatorData(null);
+        return;
+      }
+
       const examData = response.data?.examInfo;
       if (examData) {
         const examDate = formatDateForComparison(examData.date);
@@ -160,21 +185,7 @@ const {showToast} = useToast();
       setInvigilatorData(response.data);
       setAttendanceChanges({});
     } catch (error) {
-      // A demo visitor whose clock has no duty now is moved to the nearest one.
-      if (opening && error.response?.status === 404 && demoSession()) {
-        const duties = await axios
-          .get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`, { params: { facultyId } })
-          .then((res) => res.data, () => []);
-        const exam = pickExam(duties.map((duty) => duty.exam));
-        if (exam && (exam.date.slice(0, 10) !== selectedDate || exam.time !== selectedTime)) {
-          moving = true;
-          setSelectedDate(exam.date.slice(0, 10));
-          setSelectedTime(exam.time);
-          return;
-        }
-      }
-      // 404 just means no duty in this session; the page shows that message.
-      if (error.response?.status !== 404) console.error('Error fetching invigilator data:', error);
+      console.error('Error fetching invigilator data:', error);
       setError(error.response?.data?.message || error.message || 'Error fetching data');
       setInvigilatorData(null);
     } finally {
@@ -252,6 +263,8 @@ const {showToast} = useToast();
     invigilatorData?.students.find((s) => s.student._id === studentId)?.exam?._id ?? invigilatorData?.examInfo._id;
   const papers = invigilatorData?.papers ?? [];
   const isMixedRoom = papers.length > 1;
+  // Demo visitors may try the buttons at any time: the server saves nothing for them.
+  const closed = invigilatorData && !demoSession() ? attendanceClosed(invigilatorData.examInfo, now) : null;
 
   // Resolves to true when saved. A scanned ticket names its own exam and room.
   const saveAttendance = async (studentId, status, { examId, roomId } = {}) => {
@@ -453,11 +466,12 @@ const {showToast} = useToast();
                         key={status}
                         type="button"
                         aria-pressed={currentStatus === status}
+                        disabled={!!closed}
                         onClick={() => {
                           handleAttendanceChange(student._id, status);
                           saveAttendance(student._id, status);
                         }}
-                        className={`h-9 max-xl:h-11 rounded-md border text-xs max-xl:text-[13px] font-medium transition-colors ${
+                        className={`h-9 max-xl:h-11 rounded-md border text-xs max-xl:text-[13px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                           currentStatus !== status
                             ? 'bg-white border-gray-900/15 text-[#111827] hover:bg-[#eceff4]'
                             : status === 'present'
@@ -472,8 +486,9 @@ const {showToast} = useToast();
                   <button
                     type="button"
                     onClick={() => setMalpracticeModal({ show: true, student })}
+                    disabled={!!closed}
                     aria-label={`${hasMalpractice ? 'Malpractice reported' : 'Report malpractice'}: ${student.name}`}
-                    className={`mt-1.5 w-full h-8 max-xl:h-11 inline-flex items-center justify-center gap-1.5 rounded-md text-xs max-xl:text-[13px] font-medium transition-colors ${
+                    className={`mt-1.5 w-full h-8 max-xl:h-11 inline-flex items-center justify-center gap-1.5 rounded-md text-xs max-xl:text-[13px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                       hasMalpractice ? 'bg-red-100 text-red-800' : 'text-[#4b5565] hover:bg-orange-100'
                     }`}
                   >
@@ -809,7 +824,9 @@ const {showToast} = useToast();
               <div>
                 <h2 className="text-base font-medium text-[#111827]">Hall seating arrangement</h2>
                 <p className="text-xs text-[#5b6476] mt-0.5">
-                  Scan tickets, or press Present or Absent on a seat.{' '}
+                  {closed
+                    ? <strong className="font-medium text-amber-800">{closed.replace(/\.?$/, '.')}</strong>
+                    : 'Scan tickets, or press Present or Absent on a seat.'}{' '}
                   {invigilatorData.summary.notMarkedCount > 0
                     ? `${plural(invigilatorData.summary.notMarkedCount, 'student', 'students')} not marked yet.`
                     : 'Everyone is marked.'}
@@ -819,7 +836,8 @@ const {showToast} = useToast();
                 <button
                   type="button"
                   onClick={() => setShowScanner(true)}
-                  className="inline-flex items-center gap-2 h-9 px-3.5 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] transition-colors"
+                  disabled={!!closed}
+                  className="inline-flex items-center gap-2 h-9 px-3.5 bg-[#1e3a8a] text-white text-sm font-medium rounded-lg hover:bg-[#172554] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <QrCode className="h-4 w-4" strokeWidth={1.5} />
                   <span>Scan hall ticket</span>
@@ -828,8 +846,8 @@ const {showToast} = useToast();
                   <button
                     type="button"
                     onClick={markRestPresent}
-                    disabled={saving}
-                    className="inline-flex items-center gap-2 h-9 px-3.5 bg-white text-[#111827] text-sm font-medium rounded-lg border border-gray-900/12 hover:bg-[#eceff4] disabled:opacity-50 transition-colors"
+                    disabled={saving || !!closed}
+                    className="inline-flex items-center gap-2 h-9 px-3.5 bg-white text-[#111827] text-sm font-medium rounded-lg border border-gray-900/12 hover:bg-[#eceff4] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     <CheckCircle2 className="h-4 w-4 text-emerald-700" strokeWidth={1.5} />
                     <span>Mark the rest present</span>

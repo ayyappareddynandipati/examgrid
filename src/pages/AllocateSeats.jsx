@@ -18,7 +18,7 @@ import axios from 'axios';
 import MixedSeatingPanel from '../components/MixedSeatingPanel';
 import { useToast } from './ToastProvider';
 import { readExcel, saveExcel } from '../utils/excel';
-import { roomTypeName, roomTypePlural } from '../utils/roomType';
+import { roomTypeFor, roomTypeName, roomTypePlural } from '../utils/roomType';
 import { excelDateToISO } from '../utils/excelDate';
 import { formatDay, pickExam } from '../utils/examDay';
 import { demoSession } from '../utils/demoSession';
@@ -654,7 +654,7 @@ const handleFileUpload = async (e) => {
                     <CheckCircle2 className="h-5 w-5 text-green-600" />
                     <h4 className="font-semibold text-green-800">Free for this exam</h4>
                   </div>
-                  <p className="text-green-700"><strong>{freeRooms.length}</strong> {typePlural}</p>
+                  <p className="text-green-700"><strong>{freeRooms.length}</strong> {roomTypeFor(freeRooms.length, selectedRoomType)}</p>
                   <p className="text-green-800 text-sm">Seats: {seatsIn(freeRooms)}</p>
                 </div>
 
@@ -663,7 +663,7 @@ const handleFileUpload = async (e) => {
                     <Building2 className="h-5 w-5 text-gray-600" />
                     <h4 className="font-semibold text-gray-800">Used by other exams in this session</h4>
                   </div>
-                  <p className="text-gray-700"><strong>{usedRooms.length}</strong> {typePlural}</p>
+                  <p className="text-gray-700"><strong>{usedRooms.length}</strong> {roomTypeFor(usedRooms.length, selectedRoomType)}</p>
                   <p className="text-gray-700 text-sm">Seats: {seatsIn(usedRooms)}</p>
                 </div>
               </div>

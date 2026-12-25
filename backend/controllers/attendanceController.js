@@ -10,7 +10,7 @@ const STUDENT_FIELDS = 'name regNo department semester';
 const isId = (value) => typeof value === 'string' && mongoose.isValidObjectId(value);
 
 // Finds the exam and checks that this user may mark the student in it. The admin
-// may do so at any time; an invigilator only in their own room on the exam day.
+// may do so at any time; an invigilator only in their own room while attendance is open.
 // Sends the error answer and returns null when it is not allowed.
 async function allowedToMark(req, res) {
   const { studentId, examId, roomId, facultyId, facultyName } = req.body;
@@ -25,9 +25,9 @@ async function allowedToMark(req, res) {
   }
   if (req.user.role === 'admin') return { exam, room: roomId, invigilator: { facultyId, facultyName } };
 
-  const { duty, error } = await findMarkingDuty(req.user.userId, studentId, exam);
+  const { duty, error, status } = await findMarkingDuty(req.user.userId, studentId, exam);
   if (error) {
-    res.status(403).json({ message: error });
+    res.status(status).json({ message: error });
     return null;
   }
   // Room and name come from the duty, so the request can't claim others.
@@ -82,18 +82,11 @@ export const getInvigilatorData = async (req, res) => {
     });
     
     
+    // No duty in this session is a normal answer, not an error.
     if (matchingAllocations.length === 0) {
-    
-      
-      return res.status(404).json({ 
-        message: 'No room allocation found for this faculty on the specified date and time',
-        date: currentDate.toDateString(),
-        time: currentTime,
-        facultyId
-      });
+      return res.json({ noDuty: true, message: 'No room allocation found for this faculty on the specified date and time' });
     }
-    
-    
+
     const facultyAllocation = matchingAllocations[0];
     
     

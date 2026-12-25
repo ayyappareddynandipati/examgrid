@@ -18,6 +18,7 @@ import ExamAlert from '../models/ExamAlert.js';
 import RoomSwap from '../models/RoomSwap.js';
 import { Student as StudentLogin, Invigilator as InvigilatorLogin, Admin as AdminLogin } from '../models/index.js';
 import { planMixedSeating, seatLabel } from './mixedSeating.js';
+import { examStatus } from './examStatus.js';
 
 export const DEMO_PASSWORD = 'pass123';
 const DAY_MS = 86400000;
@@ -37,9 +38,14 @@ const FACULTY = {
   LAB001: { facultyName: 'Mr. Mike Johnson', designation: 'lab technician' },
 };
 
-// day = days after today. Exams sharing a day and session are seated together
+// day = days after today (-1 = yesterday). Exams sharing a day and session are seated together
 // (mixed seating). Each session lists its invigilators in room order.
+// The one yesterday is always finished, so there are always marks to look at.
 const SESSIONS = [
+  {
+    day: -1, time: 'AN', invigilators: ['FAC001'],
+    exams: [{ subject: 'Software Engineering', subjectCode: 'CS304', department: 'CSE', regNos: ['CS24002-005', 'CS24031-043'] }],
+  },
   {
     day: 0, time: 'FN', invigilators: ['FAC001', 'FAC002'],
     exams: [
@@ -70,8 +76,8 @@ const LOGINS = {
   invigilator: ['FAC001', 'FAC002', 'FAC003', 'LAB001'].map((id) => [id, FACULTY[id].facultyName]),
 };
 
-// Attendance shown in today's sessions. Everyone else is present, except the demo
-// students: they stay unmarked, so their hall ticket can still be scanned.
+// Attendance shown in sessions that have started. Everyone else is present, except the
+// demo students: they stay unmarked, so their hall ticket can still be scanned.
 const ABSENT = new Set(['cs24003', 'ec24008', 'cs24011']);
 const MALPRACTICE = {
   cs24035: 'Mobile phone found during the exam',
@@ -111,10 +117,11 @@ const nameFor = (regNo) => {
 export const DEMO_SUBJECT_CODES = SESSIONS.flatMap((s) => s.exams.map((e) => e.subjectCode));
 
 /**
- * Rebuilds the demo exams with day 0 = `today` (yyyy-mm-dd).
+ * Rebuilds the demo exams with day 0 = `today` (yyyy-mm-dd). Sessions that have not
+ * started at `now` get no attendance or malpractice marks.
  * @returns a short summary of what was created
  */
-export async function refreshDemoData(today) {
+export async function refreshDemoData(today, now = new Date()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today || '')) throw new Error('today must be yyyy-mm-dd');
   const day0 = new Date(`${today}T00:00:00.000Z`);
   const dateOf = (offset) => new Date(day0.getTime() + offset * DAY_MS);
@@ -208,7 +215,7 @@ export async function refreshDemoData(today) {
     await FacultyAllocation.insertMany(duties);
     dutyCount += duties.length;
 
-    if (session.day === 0) {
+    if (examStatus({ date, time: session.time }, now) !== 'Upcoming') {
       const dutyIn = new Map(duties.map((d) => [d.room, d]));
       await Attendance.insertMany(seats.flatMap((s) => {
         const regNo = regNoOf.get(String(s.student));

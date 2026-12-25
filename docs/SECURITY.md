@@ -10,9 +10,9 @@ All rules are checked by the backend, not only hidden in the pages. They are in 
 |---|---|
 | Not signed in | sign in, change a password (needs the current one), health check, warm-up |
 | Student | read exams and rooms; read their own record, registrations, seats and hall ticket. Of the staff, they get only the name of their own invigilator |
-| Invigilator | read exams, rooms and their own duties; read the students in their own room, without email addresses; mark attendance and report malpractice **for their own room and session, on the exam day in India time** |
+| Invigilator | read exams, rooms and their own duties; read the students in their own room, without email addresses; mark attendance and report malpractice **for their own room and session, from 30 minutes before it starts until it ends, in India time** |
 | Admin | everything, on any day |
-| Demo logins | read only; every change is refused |
+| Demo logins | read only; every change is refused. The users list shows them only the demo accounts |
 
 ## Passwords
 

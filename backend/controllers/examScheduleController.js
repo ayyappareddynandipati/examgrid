@@ -4,7 +4,8 @@ import { InputError, sendError } from '../utils/sendError.js';
 
 export const getAllExamSchedules = async (req, res) => {
   try {
-    const exams = await ExamSchedule.find({ isActive: true }).sort({ date: 1, time: 1 });
+    // Earliest first; time -1 puts FN (forenoon) before AN (afternoon).
+    const exams = await ExamSchedule.find({ isActive: true }).sort({ date: 1, time: -1 });
     res.json(exams);
   } catch (error) {
     console.error('Exam schedule request failed:', error);

@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import DemoBanner from '../components/DemoBanner';
 import Sidebar from '../components/Sidebar';
 import AppLogo from '../components/AppLogo';
+import NotFoundCard from '../components/NotFoundCard';
 import usePageTitle from '../hooks/usePageTitle';
 import { APP_NAME } from '../config';
 import Home from './Home';
@@ -48,6 +49,7 @@ const AdminDashboard = ({ logout, onLogin }) => {
             <Route path="/add-user" element={<AddUser/>} />
             <Route path="/send-mails" element={<SendNotifications />} />
             <Route path="/exam-day" element={<ExamDay />} />
+            <Route path="*" element={<div className="flex justify-center px-5 py-16"><NotFoundCard /></div>} />
           </Routes>
         </Suspense>
       </div>

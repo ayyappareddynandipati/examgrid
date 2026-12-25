@@ -4,8 +4,10 @@ import { fileURLToPath } from 'node:url';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { MongoMemoryReplSet, MongoMemoryServer } from 'mongodb-memory-server';
+import { todayIn } from '../utils/dates.js';
 
 const BACKEND_DIR = fileURLToPath(new URL('..', import.meta.url));
+const FAKE_CLOCK = new URL('./fakeClock.js', import.meta.url).href;
 
 /** Runs a backend script without blocking, so open connections to the server stay alive. */
 export const runScript = (script, env) => new Promise((resolve) => {
@@ -15,14 +17,15 @@ export const runScript = (script, env) => new Promise((resolve) => {
 
 /**
  * @param extraEnv  extra environment variables for the server
+ * @param options.clock  India time of day on the server, like '10:00'; by default the real time
  * @param options.replicaSet  use a one-node replica set, which supports transactions like Atlas does
  */
-export async function startServer(extraEnv = {}, { replicaSet = false } = {}) {
+export async function startServer(extraEnv = {}, { replicaSet = false, clock } = {}) {
   const port = 5100 + Math.floor(Math.random() * 800);
   const base = `http://localhost:${port}`;
   const mongo = replicaSet ? await MongoMemoryReplSet.create({ replSet: { count: 1 } }) : await MongoMemoryServer.create();
   const db = await mongoose.createConnection(mongo.getUri('examtest')).asPromise();
-  const server = spawn(process.execPath, ['server.js'], {
+  const server = spawn(process.execPath, ['--import', FAKE_CLOCK, 'server.js'], {
     cwd: BACKEND_DIR,
     env: {
       ...process.env,
@@ -33,7 +36,7 @@ export async function startServer(extraEnv = {}, { replicaSet = false } = {}) {
       EMAIL_PASS: '',
       ...extraEnv,
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   const ctx = { log: '', base, db, mongoUri: mongo.getUri('examtest') };
   server.stdout.on('data', (d) => (ctx.log += d));
@@ -56,6 +59,11 @@ export async function startServer(extraEnv = {}, { replicaSet = false } = {}) {
     const collection = { student: 'studentschemas', invigilator: 'invigilators', admin: 'admins' }[role];
     await db.collection(collection).insertOne({ userId, name, role, password: await bcrypt.hash(password, 10) });
   };
+  /** Sets the server's clock to a time in India, today or on another day. */
+  ctx.setClock = (time, day = todayIn('Asia/Kolkata')) => new Promise((resolve) => {
+    server.once('message', resolve);
+    server.send({ now: Date.parse(`${day}T${time}:00+05:30`) });
+  });
   ctx.stop = async () => {
     server.kill();
     await db.close();
@@ -68,6 +76,7 @@ export async function startServer(extraEnv = {}, { replicaSet = false } = {}) {
         await db.collection('admins').insertOne({
           userId: 'admin', name: 'Admin', role: 'admin', password: await bcrypt.hash('admin', 10),
         });
+        if (clock) await ctx.setClock(clock);
         return ctx;
       }
     } catch { /* not up yet */ }
