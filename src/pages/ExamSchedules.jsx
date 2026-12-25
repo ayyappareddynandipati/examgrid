@@ -13,11 +13,11 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import { Form, Field } from '../components/Form';
-import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider';
+import { readExcel, saveExcel } from '../utils/excel';
 import { excelDateToISO } from '../utils/excelDate';
-import { formatDay } from '../utils/examDay';
+import { EXAM_STATUS_CLASS, examStatus, formatDay } from '../utils/examDay';
+
 const ExamSchedules = () => {
   const [exams, setExams] = useState([]);
   const [filteredExams, setFilteredExams] = useState([]);
@@ -72,10 +72,7 @@ const ExamSchedules = () => {
 
     switch (activeFilter) {
       case 'ongoing':
-        filtered = exams.filter(exam => {
-          const examDate = new Date(exam.date);
-          return examDate.toDateString() === new Date().toDateString();
-        });
+        filtered = exams.filter(exam => examStatus(exam) === 'Ongoing');
         break;
       case 'thisWeek':
         filtered = exams.filter(exam => {
@@ -84,10 +81,10 @@ const ExamSchedules = () => {
         });
         break;
       case 'upcoming':
-        filtered = exams.filter(exam => new Date(exam.date) > new Date());
+        filtered = exams.filter(exam => examStatus(exam) === 'Upcoming');
         break;
       case 'completed':
-        filtered = exams.filter(exam => new Date(exam.date) < new Date());
+        filtered = exams.filter(exam => examStatus(exam) === 'Completed');
         break;
       case 'thisMonth':
         filtered = exams.filter(exam => {
@@ -174,47 +171,48 @@ const handleFileUpload = async (e) => {
   if (!file) return;
 
   setUploading(true);
-  const reader = new FileReader();
+  try {
+    const rows = await readExcel(file);
 
-  reader.onload = async (event) => {
-    try {
-      const workbook = XLSX.read(event.target.result, { type: 'binary' });
-      const sheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json(worksheet);
+    // Send plain "yyyy-MM-dd" dates; rows whose date can't be read are reported, not dropped silently.
+    const badRows = [];
+    const data = rows
+      .map((item, i) => {
+        const date = excelDateToISO(item.date);
+        if (!date) badRows.push(i + 2);
+        return { ...item, date };
+      })
+      .filter((item) => item.date);
 
-      // Send plain "yyyy-MM-dd" dates; rows whose date can't be read are reported, not dropped silently.
-      const badRows = [];
-      const data = rows
-        .map((item, i) => {
-          const date = excelDateToISO(item.date);
-          if (!date) badRows.push(i + 2);
-          return { ...item, date };
-        })
-        .filter((item) => item.date);
-
-      if (badRows.length) {
-        showToast(`Can't read the date in row(s) ${badRows.join(', ')}. Use a date cell or yyyy-mm-dd / dd-mm-yyyy.`, 'error');
-        return;
-      }
-      if (!data.length) {
-        showToast('Uploaded file is empty.', 'error');
-        return;
-      }
-
-      await axios.post(`${import.meta.env.VITE_API_URL}/api/exam-schedules/bulk`, data);
-      fetchExams();
-      showToast(`Uploaded ${data.length} exam schedules successfully!`, 'success');
-    } catch (error) {
-      console.error('Error uploading exams:', error);
-      showToast('Error uploading exam schedules: ' + (error.response?.data?.message || error.message), 'error');
-    } finally {
-      setUploading(false);
-      e.target.value = '';
+    if (badRows.length) {
+      showToast(`Can't read the date in row(s) ${badRows.join(', ')}. Use a date cell or yyyy-mm-dd / dd-mm-yyyy.`, 'error');
+      return;
     }
-  };
+    if (!data.length) {
+      showToast('Uploaded file is empty.', 'error');
+      return;
+    }
 
-  reader.readAsBinaryString(file);
+    await axios.post(`${import.meta.env.VITE_API_URL}/api/exam-schedules/bulk`, data);
+    fetchExams();
+    showToast(`Uploaded ${data.length} exam schedules successfully!`, 'success');
+  } catch (error) {
+    console.error('Error uploading exams:', error);
+    showToast('Error uploading exam schedules: ' + (error.response?.data?.message || error.message), 'error');
+  } finally {
+    setUploading(false);
+    e.target.value = '';
+  }
+};
+
+const downloadExcel = async (rows, fileName, message) => {
+  try {
+    await saveExcel({ ExamSchedules: rows }, fileName);
+    showToast(message, 'info');
+  } catch (error) {
+    console.error('Download failed:', error);
+    showToast('Could not create the Excel file. Please try again.', 'error');
+  }
 };
 
 const downloadTemplate = () => {
@@ -248,48 +246,10 @@ const downloadTemplate = () => {
     }
   ];
 
-  const ws = XLSX.utils.json_to_sheet(template);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'ExamSchedules');
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), 'exam_schedules_template.xlsx');
-  showToast('Template downloaded with multiple date format examples', 'info');
+  downloadExcel(template, 'exam_schedules_template.xlsx', 'Template downloaded with multiple date format examples');
 };
 
-const downloadExams = () => {
-  const ws = XLSX.utils.json_to_sheet(filteredExams);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'ExamSchedules');
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), 'exam_schedules.xlsx');
-  showToast('Exam schedule exported', 'info');
-};
-
-const getStatusColor = (date) => {
-  const examDate = new Date(date);
-  const today = new Date();
-
-  if (examDate.toDateString() === today.toDateString()) {
-    return 'bg-yellow-100 text-yellow-800';
-  } else if (examDate > today) {
-    return 'bg-blue-100 text-blue-800';
-  } else {
-    return 'bg-green-100 text-green-800';
-  }
-};
-
-const getStatusText = (date) => {
-  const examDate = new Date(date);
-  const today = new Date();
-
-  if (examDate.toDateString() === today.toDateString()) {
-    return 'Ongoing';
-  } else if (examDate > today) {
-    return 'Upcoming';
-  } else {
-    return 'Completed';
-  }
-};
+const downloadExams = () => downloadExcel(filteredExams, 'exam_schedules.xlsx', 'Exam schedule exported');
 
 
   return (
@@ -414,8 +374,8 @@ const getStatusText = (date) => {
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(exam.date)}`}>
-                      {getStatusText(exam.date)}
+                    <span className={`px-2 py-1 rounded-full border text-xs font-medium ${EXAM_STATUS_CLASS[examStatus(exam)]}`}>
+                      {examStatus(exam)}
                     </span>
                   </td>
                   <td className="px-6 py-4">

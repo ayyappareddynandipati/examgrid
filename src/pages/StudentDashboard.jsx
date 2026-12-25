@@ -277,7 +277,7 @@ const StudentDashboard = ({ logout, onLogin }) => {
               </h1>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-[#4b5565]">
                 <span className="font-mono-tabular px-2 py-0.5 rounded bg-[#eceff4] text-[#111827] border border-gray-900/8">
-                  {studentData.regNo}
+                  {studentData.regNo?.toUpperCase()}
                 </span>
                 <span>
                   {studentData.department} · Semester {studentData.semester}

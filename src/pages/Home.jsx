@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { EXAM_STATUS_CLASS, examStatus, formatDay, todayISO } from '../utils/examDay';
 
 const Home = () => {
   const [stats, setStats] = useState({
@@ -7,7 +8,7 @@ const Home = () => {
     totalExams: 0,
     totalStudents: 0,
     upcomingExams: 0,
-    ongoingExams: 0,
+    examsToday: 0,
     completedExams: 0,
   });
 
@@ -21,32 +22,23 @@ const Home = () => {
   const fetchDashboardData = async () => {
     setStatus('loading');
     try {
-      const [roomsRes, examsRes, studentsRes] = await Promise.all([
-        axios.get(`${import.meta.env.VITE_API_URL}/api/rooms`),
+      const [totalsRes, examsRes] = await Promise.all([
+        axios.get(`${import.meta.env.VITE_API_URL}/api/stats`),
         axios.get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/students`),
       ]);
 
+      const totals = totalsRes.data;
       const exams = examsRes.data;
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      const endOfToday = new Date(startOfToday);
-      endOfToday.setHours(23, 59, 59, 999);
-
-      const upcoming = exams.filter((exam) => new Date(exam.date) > endOfToday);
-      const ongoing = exams.filter((exam) => {
-        const examDate = new Date(exam.date);
-        return examDate >= startOfToday && examDate <= endOfToday;
-      });
-      const completed = exams.filter((exam) => new Date(exam.date) < startOfToday);
+      const today = todayISO();
+      const withStatus = (status) => exams.filter((exam) => examStatus(exam) === status).length;
 
       setStats({
-        totalRooms: roomsRes.data.length,
-        totalExams: exams.length,
-        totalStudents: studentsRes.data.length,
-        upcomingExams: upcoming.length,
-        ongoingExams: ongoing.length,
-        completedExams: completed.length,
+        totalRooms: totals.rooms,
+        totalExams: totals.exams,
+        totalStudents: totals.students,
+        upcomingExams: withStatus('Upcoming'),
+        examsToday: exams.filter((exam) => exam.date.slice(0, 10) === today).length,
+        completedExams: withStatus('Completed'),
       });
 
       setRecentExams(exams.slice(0, 6));
@@ -65,22 +57,6 @@ const Home = () => {
     </div>
   );
 
-  const getExamStatus = (dateValue) => {
-    const examDate = new Date(dateValue);
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date(startOfToday);
-    endOfToday.setHours(23, 59, 59, 999);
-
-    if (examDate >= startOfToday && examDate <= endOfToday) {
-      return { label: 'Today', dot: 'bg-amber-500', text: 'text-amber-800 bg-amber-50 border-amber-200/80' };
-    }
-    if (examDate > endOfToday) {
-      return { label: 'Upcoming', dot: 'bg-[#1e3a8a]', text: 'text-[#1e3a8a] bg-blue-50/70 border-blue-200/80' };
-    }
-    return { label: 'Completed', dot: 'bg-emerald-600', text: 'text-emerald-800 bg-emerald-50 border-emerald-200/80' };
-  };
-
   return (
     <div className="p-4 sm:p-6 lg:p-8 min-h-screen max-w-[1440px]">
       <header className="mb-8">
@@ -94,9 +70,9 @@ const Home = () => {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard title="Examination rooms" value={stats.totalRooms} meta="Active halls and labs" />
-        <StatCard title="Scheduled exams" value={stats.totalExams} meta={`${stats.ongoingExams} scheduled today`} />
+        <StatCard title="Scheduled exams" value={stats.totalExams} meta={`${stats.examsToday} scheduled today`} />
         <StatCard title="Registered students" value={stats.totalStudents} meta="Eligible roster" />
-        <StatCard title="Upcoming sessions" value={stats.upcomingExams} meta={`${stats.completedExams} completed`} />
+        <StatCard title="Upcoming exams" value={stats.upcomingExams} meta={`${stats.completedExams} completed`} />
       </div>
 
       <section className="bg-white rounded-xl border border-gray-900/8 shadow-[0_1px_2px_rgba(0,0,0,0.04)] overflow-hidden">
@@ -138,11 +114,11 @@ const Home = () => {
               </thead>
               <tbody className="divide-y divide-gray-900/6">
                 {recentExams.map((exam, index) => {
-                  const status = getExamStatus(exam.date);
+                  const status = examStatus(exam);
                   return (
                     <tr key={exam._id || index} className="hover:bg-[#f5f7fa]/70 transition-colors duration-150">
                       <td className="py-3 px-6 font-mono-tabular text-[13px] text-[#4b5565]">
-                        {new Date(exam.date).toLocaleDateString('en-GB')}
+                        {formatDay(exam.date)}
                       </td>
                       <td className="py-3 px-4">
                         <span className="font-mono-tabular text-xs px-2 py-0.5 rounded bg-[#eceff4] text-[#111827]">
@@ -160,9 +136,9 @@ const Home = () => {
                       <td className="py-3 px-4 text-[#4b5565]">{exam.department}</td>
                       <td className="py-3 px-4 font-mono-tabular text-[#4b5565]">{exam.semester}</td>
                       <td className="py-3 px-6 text-right">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs ${status.text}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
-                          {status.label}
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-xs ${EXAM_STATUS_CLASS[status]}`}>
+                          <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                          {status}
                         </span>
                       </td>
                     </tr>

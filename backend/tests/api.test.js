@@ -200,7 +200,7 @@ test('invigilator can read only their own duties', async () => {
   assert.ok(![401, 403].includes((await call('GET', '/api/attendance/invigilator/FAC001', { token: fac })).status));
   assert.equal((await call('GET', '/api/attendance/invigilator/FAC002', { token: fac })).status, 403);
   assert.equal((await call('POST', '/api/attendance/mark-attendance', { token: fac, body: { facultyId: 'FAC002' } })).status, 403);
-  assert.equal((await call('GET', '/api/attendance/debug/FAC001', { token: fac })).status, 403);
+  assert.equal((await call('GET', '/api/faculty-allocations/staff', { token: fac })).status, 403);
   assert.equal((await call('POST', '/api/faculty-allocations', { token: fac, body: {} })).status, 403);
 });
 
@@ -210,6 +210,51 @@ test('admin can read any duties and mail counts', async () => {
 });
 
 // ---------- misc ----------
+
+test('warm-up is public and shows no data; totals are for the admin', async () => {
+  const warm = await call('GET', '/api/warm');
+  assert.equal(warm.status, 200);
+  assert.deepEqual(warm.data, { status: 'OK' });
+
+  assert.equal((await call('GET', '/api/stats')).status, 401);
+  assert.equal((await call('GET', '/api/stats', { token: s.student })).status, 403);
+  const count = async (path) => (await call('GET', path, { token: s.admin })).data.length;
+  assert.deepEqual((await call('GET', '/api/stats', { token: s.admin })).data, {
+    rooms: await count('/api/rooms'), exams: await count('/api/exam-schedules'), students: await count('/api/students'),
+  });
+});
+
+test('no debug details are sent', async () => {
+  assert.equal((await call('GET', '/api/attendance/debug/FAC001', { token: s.admin })).status, 404);
+  const noDuty = await call('GET', '/api/attendance/invigilator/FAC002', { token: s.admin });
+  assert.equal(noDuty.status, 404);
+  assert.ok(!('debug' in noDuty.data));
+});
+
+test('mistakes are explained, and database details are not', async () => {
+  const room = { room_no: 'B1', floor_no: 1, block: 'B', capacity: 10, room_type: 'garage' };
+  const badType = await call('POST', '/api/rooms/bulk', { token: s.admin, body: [room] });
+  assert.equal(badType.status, 400);
+  assert.match(badType.data.message, /room_type must be classroom, lab or drawing hall/);
+
+  const missing = await call('POST', '/api/rooms', { token: s.admin, body: { room_no: 'B2' } });
+  assert.equal(missing.status, 400);
+
+  const badId = await call('GET', '/api/rooms/not-an-id', { token: s.admin });
+  assert.equal(badId.status, 400);
+  assert.deepEqual(badId.data, { message: 'Invalid _id' });
+
+  // Not a list: the server code fails, and the answer must not show how.
+  const crash = await call('POST', '/api/rooms/bulk', { token: s.admin, body: { rooms: 1 } });
+  assert.equal(crash.status, 500);
+  assert.deepEqual(crash.data, { message: 'Something went wrong. Please try again.' });
+});
+
+test('the indexes for the live board exist', async () => {
+  const keys = async (name) => (await srv.db.collection(name).indexes()).map((i) => Object.keys(i.key).join());
+  assert.ok((await keys('attendances')).includes('exam,room'));
+  assert.ok((await keys('facultyallocations')).includes('exam'));
+});
 
 test('change-password checks the current password', async () => {
   const r = await call('POST', '/api/auth/change-password', {

@@ -1,8 +1,13 @@
+import mongoose from 'mongoose';
 import FacultyAllocation from '../models/FacultyAllocation.js';
 import ExamSchedule from '../models/ExamSchedule.js';
+import Room from '../models/Room.js';
+import { Invigilator } from '../models/index.js';
 import { sendMail, EMAIL_ENABLED, EMAIL_OFF_MESSAGE } from '../utils/sendmail.js';
 import { facultyAllocationEmailTemplate } from '../utils/emailtemplates/templates.js';
-
+import { sessionKey } from '../utils/registrations.js';
+import { InputError, sendError } from '../utils/sendError.js';
+import { runInTransaction } from '../utils/transaction.js';
 
 
 export const getAllFacultyAllocations = async (req, res) => {
@@ -26,7 +31,7 @@ export const getAllFacultyAllocations = async (req, res) => {
     res.json(allocations);
   } catch (error) {
     console.error('Error fetching faculty allocations:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -44,7 +49,7 @@ export const getFacultyAllocationById = async (req, res) => {
     res.json(allocation);
   } catch (error) {
     console.error('Error fetching faculty allocation by ID:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -97,7 +102,7 @@ export const createFacultyAllocation = async (req, res) => {
       });
     }
     
-    res.status(400).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -118,7 +123,7 @@ export const updateFacultyAllocation = async (req, res) => {
     res.json(updated);
   } catch (error) {
     console.error('Error updating faculty allocation:', error);
-    res.status(400).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -131,125 +136,93 @@ export const deleteFacultyAllocation = async (req, res) => {
     res.json({ message: 'Faculty allocation deleted successfully' });
   } catch (error) {
     console.error('Error deleting faculty allocation:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
-
-export const bulkCreateFacultyAllocations = async (req, res) => {
+/**
+ * Staff who can be given duties: everyone with an invigilator login. The login
+ * has no email, and older ones have no designation, so both can come from the
+ * person's latest duty.
+ */
+export const getStaff = async (req, res) => {
   try {
-    const allocations = req.body;
+    const [logins, duties] = await Promise.all([
+      Invigilator.find({}, 'userId name designation').sort({ userId: 1 }).lean(),
+      FacultyAllocation.find({}, 'facultyId designation email').sort({ createdAt: 1 }).lean(),
+    ]);
+    const latestDuty = new Map(duties.map((duty) => [duty.facultyId, duty]));
+    res.json(logins.map(({ userId, name, designation }) => {
+      const duty = latestDuty.get(userId);
+      return {
+        facultyId: userId,
+        facultyName: name,
+        designation: (designation ?? duty?.designation ?? 'faculty').toLowerCase(),
+        email: duty?.email ?? '',
+      };
+    }));
+  } catch (error) {
+    console.error('Error fetching staff:', error);
+    sendError(res, error);
+  }
+};
 
-    if (!Array.isArray(allocations) || allocations.length === 0) {
-      return res.status(400).json({ message: 'Input must be a non-empty array' });
-    }
+const isId = (value) => typeof value === 'string' && mongoose.isValidObjectId(value);
 
-    const invalidAllocations = allocations.filter(a =>
-      !a?.facultyName?.trim() ||
-      !a?.facultyId?.trim() ||
-      !a?.role?.trim() ||
-      !a?.exam ||
-      !a?.room||
-      !a?.email
-    );
+/**
+ * Replaces all duties of the given exams, which must share one session. Every
+ * duty is checked first, then the change is saved completely or not at all, so
+ * a problem never leaves the exams without the duties they had.
+ */
+export const replaceFacultyAllocations = async (req, res) => {
+  try {
+    const { examIds, duties } = req.body;
+    if (!Array.isArray(examIds) || !examIds.length || !examIds.every(isId)) throw new InputError('Choose the exams first');
+    if (!Array.isArray(duties) || !duties.length) throw new InputError('There are no duties to save');
 
-    if (invalidAllocations.length > 0) {
-      return res.status(400).json({
-        message: 'Each allocation must contain facultyName, facultyId, role, exam, and room',
-        invalidCount: invalidAllocations.length
+    const wanted = new Set(examIds);
+    const rows = duties.map((duty) => {
+      if (!wanted.has(duty?.exam) || !isId(duty.room)) throw new InputError('Every duty needs a room and one of the chosen exams');
+      return new FacultyAllocation({
+        facultyName: duty.facultyName, facultyId: duty.facultyId, designation: duty.designation,
+        role: duty.role, email: duty.email, exam: duty.exam, room: duty.room,
       });
-    }
-
-    const results = [];
-    const errors = [];
-
-    for (const allocationData of allocations) {
-      try {
-        const examDoc = await ExamSchedule.findById(allocationData.exam);
-        if (!examDoc) {
-          throw new Error('Exam not found for ID: ' + allocationData.exam);
-        }
-
-        const existing = await FacultyAllocation.find({
-          facultyId: allocationData.facultyId
-        }).populate('exam');
-
-        const hasConflict = existing.some(e =>
-          new Date(e.exam.date).toDateString() === new Date(examDoc.date).toDateString() &&
-          e.exam.time === examDoc.time
-        );
-
-        if (hasConflict) {
-          errors.push({
-            facultyName: allocationData.facultyName,
-            facultyId: allocationData.facultyId,
-            error: `Already allocated on ${examDoc.date} ${examDoc.time}`
-          });
-          continue;
-        }
-
-        const allocation = new FacultyAllocation({
-          facultyName: allocationData.facultyName.trim(),
-          facultyId: allocationData.facultyId.trim(),
-          role: allocationData.role.trim(),
-          exam: allocationData.exam,
-          room: allocationData.room,
-          email: allocationData.email.trim(),
-          designation: allocationData.designation?.trim() || 'faculty'
-        });
-
-        const saved = await allocation.save();
-        const populated = await FacultyAllocation.findById(saved._id)
-          .populate('exam')
-          .populate('room');
-
-        results.push(populated);
-      } catch (error) {
-        console.error(`Error creating allocation for ${allocationData.facultyName}:`, error);
-        errors.push({
-          facultyName: allocationData.facultyName,
-          facultyId: allocationData.facultyId,
-          error: error.message
-        });
-      }
-    }
-
-    res.status(201).json({
-      success: results,
-      errors: errors,
-      successCount: results.length,
-      errorCount: errors.length,
-      message: `Created ${results.length} allocations${errors.length ? `, ${errors.length} failed` : ''}`
     });
+    await Promise.all(rows.map((row) => row.validate()));
 
+    const staffIds = rows.map((row) => row.facultyId);
+    const twice = staffIds.find((id, i) => staffIds.indexOf(id) !== i);
+    if (twice) throw new InputError(`${twice} is in the list twice. One person can take one room in a session.`);
+
+    const roomIds = [...new Set(rows.map((row) => String(row.room)))];
+    const [exams, roomCount] = await Promise.all([
+      ExamSchedule.find({ _id: { $in: examIds }, isActive: { $ne: false } }).lean(),
+      Room.countDocuments({ _id: { $in: roomIds }, isActive: { $ne: false } }),
+    ]);
+    if (exams.length !== wanted.size) return res.status(404).json({ message: 'Exam not found' });
+    if (roomCount !== roomIds.length) return res.status(404).json({ message: 'Room not found' });
+    if (new Set(exams.map(sessionKey)).size > 1) throw new InputError('Choose exams of one date and session');
+
+    // Someone may already be on duty for another exam of the same session.
+    const session = sessionKey(exams[0]);
+    const others = await FacultyAllocation.find({ facultyId: { $in: staffIds }, exam: { $nin: examIds } })
+      .populate('exam', 'date time subjectCode').lean();
+    const busy = others.find((duty) => duty.exam && sessionKey(duty.exam) === session);
+    if (busy) {
+      return res.status(409).json({ message: `${busy.facultyName} (${busy.facultyId}) is already on duty for ${busy.exam.subjectCode} in this session` });
+    }
+
+    await runInTransaction(async (opts) => {
+      await FacultyAllocation.deleteMany({ exam: { $in: examIds } }, opts);
+      await FacultyAllocation.insertMany(rows, opts);
+    });
+    res.json({ message: `Saved ${rows.length} duties`, saved: rows.length });
   } catch (error) {
-    console.error('Error in bulk create:', error);
-    res.status(500).json({ message: error.message });
+    console.error('Error replacing faculty allocations:', error);
+    sendError(res, error);
   }
 };
 
-
-export const clearAllocationsForExam = async (req, res) => {
-  try {
-    const { examIds } = req.body;
-    
-    if (!Array.isArray(examIds) || examIds.length === 0) {
-      return res.status(400).json({ message: 'examIds array is required' });
-    }
-
-    const result = await FacultyAllocation.deleteMany({
-      exam: { $in: examIds }
-    });
-
-    res.json({ 
-      message: `Cleared ${result.deletedCount} allocations`,
-      deletedCount: result.deletedCount 
-    });
-  } catch (error) {
-    console.error('Error clearing allocations:', error);
-    res.status(500).json({ message: error.message });
-  }
-};
 export const notifyAllocatedFaculties = async (req, res) => {
   // EMAIL SENDING IS TURNED OFF – see utils/sendmail.js
   if (!EMAIL_ENABLED) return res.status(503).json({ message: EMAIL_OFF_MESSAGE });
@@ -311,6 +284,6 @@ export const notifyAllocatedFaculties = async (req, res) => {
     });
   } catch (error) {
     console.error('Error sending faculty notifications:', error);
-    return res.status(500).json({ message: error.message });
+    return sendError(res, error);
   }
 };

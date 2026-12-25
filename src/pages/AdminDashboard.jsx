@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import DemoBanner from '../components/DemoBanner';
@@ -7,13 +7,15 @@ import AppLogo from '../components/AppLogo';
 import usePageTitle from '../hooks/usePageTitle';
 import { APP_NAME } from '../config';
 import Home from './Home';
-import ManageRooms from './ManageRooms';
-import ExamSchedules from './ExamSchedules';
-import AllocateSeats from './AllocateSeats';
-import AllocateFaculty from './AllocateFaculty';
-import AddUser from './AddUsers';
-import SendNotifications from './SendMails';
-import ExamDay from './ExamDay';
+
+// Home is the first page, so it comes with the dashboard. The others load when opened.
+const ManageRooms = lazy(() => import('./ManageRooms'));
+const ExamSchedules = lazy(() => import('./ExamSchedules'));
+const AllocateSeats = lazy(() => import('./AllocateSeats'));
+const AllocateFaculty = lazy(() => import('./AllocateFaculty'));
+const AddUser = lazy(() => import('./AddUsers'));
+const SendNotifications = lazy(() => import('./SendMails'));
+const ExamDay = lazy(() => import('./ExamDay'));
 
 const AdminDashboard = ({ logout, onLogin }) => {
   usePageTitle('Admin Dashboard');
@@ -36,16 +38,18 @@ const AdminDashboard = ({ logout, onLogin }) => {
           <span className="font-semibold">{APP_NAME}</span>
         </div>
         <DemoBanner variant="strip" onLogin={onLogin} />
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/manage-rooms" element={<ManageRooms />} />
-          <Route path="/exam-schedules" element={<ExamSchedules />} />
-          <Route path="/allocate-seats" element={<AllocateSeats />} />
-          <Route path="/allocate-faculty" element={<AllocateFaculty />} />
-          <Route path="/add-user" element={<AddUser/>} />
-          <Route path="/send-mails" element={<SendNotifications />} />
-          <Route path="/exam-day" element={<ExamDay />} />
-        </Routes>
+        <Suspense fallback={<p role="status" className="p-8 text-sm text-[#5b6476]">Loading…</p>}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/manage-rooms" element={<ManageRooms />} />
+            <Route path="/exam-schedules" element={<ExamSchedules />} />
+            <Route path="/allocate-seats" element={<AllocateSeats />} />
+            <Route path="/allocate-faculty" element={<AllocateFaculty />} />
+            <Route path="/add-user" element={<AddUser/>} />
+            <Route path="/send-mails" element={<SendNotifications />} />
+            <Route path="/exam-day" element={<ExamDay />} />
+          </Routes>
+        </Suspense>
       </div>
     </div>
   );

@@ -113,10 +113,10 @@ test('seating is refused when moving an exam makes two of a student\'s exams cla
   await call('PUT', `/api/exam-schedules/${s.exams.old}`, { token: s.admin, body: { time: 'FN' } });
   const r = await allocate(s.exams.old);
   assert.equal(r.status, 400);
-  assert.match(r.data.message, /s1 \(CS302, MA201\)/);
+  assert.match(r.data.message, /S1 \(CS302, MA201\)/);
   const mixed = await call('POST', '/api/allocate-session', { token: s.admin, body: { examIds: [s.exams.db, s.exams.old], roomType: 'classroom' } });
   assert.equal(mixed.status, 400);
-  assert.match(mixed.data.message, /s1 \(CS302, MA201\)/);
+  assert.match(mixed.data.message, /S1 \(CS302, MA201\)/);
   await call('PUT', `/api/exam-schedules/${s.exams.old}`, { token: s.admin, body: { time: 'AN' } });
   assert.equal((await allocate(s.exams.old)).status, 201);
 });

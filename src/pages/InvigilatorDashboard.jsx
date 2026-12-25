@@ -36,10 +36,9 @@ import InvigilatorHelp from '../components/InvigilatorHelp';
 import TicketScanner from '../components/TicketScanner';
 import { Form, Field } from '../components/Form';
 import { seatChart } from '../utils/seatChart';
-import { pickExam, todayISO } from '../utils/examDay';
+import { examStatus, pickExam, todayISO } from '../utils/examDay';
 import { demoSession } from '../utils/demoSession';
-import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
+import { saveExcel } from '../utils/excel';
 import { useToast } from './ToastProvider'; 
 
 const STATUS_LABEL = { present: 'Present', absent: 'Absent', not_marked: 'Not marked' };
@@ -192,19 +191,10 @@ const {showToast} = useToast();
       ]);
       const facultyAllocations = allocationsRes.data;
 
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      
+      // Earliest first; "FN" comes before "AN" on the same day.
       const upcoming = facultyAllocations
-        .filter(allocation => {
-          const examDate = parseDate(allocation.exam.date);
-          return examDate && examDate >= startOfToday;
-        })
-        .sort((a, b) => {
-          const dateA = parseDate(a.exam.date);
-          const dateB = parseDate(b.exam.date);
-          return dateA - dateB;
-        })
+        .filter(allocation => examStatus(allocation.exam) !== 'Completed')
+        .sort((a, b) => a.exam.date.localeCompare(b.exam.date) || b.exam.time.localeCompare(a.exam.time))
         .slice(0, 5);
       
       setUpcomingExams(upcoming);
@@ -217,12 +207,7 @@ const {showToast} = useToast();
         examsThisMonth: facultyAllocations.filter(allocation => 
           new Date(allocation.exam.date) >= thisMonth
         ).length,
-        completedExams: facultyAllocations.filter(allocation => 
-          new Date(allocation.exam.date) < today
-        ).length,
-        upcomingExams: facultyAllocations.filter(allocation => 
-          new Date(allocation.exam.date) > today
-        ).length,
+        completedExams: facultyAllocations.filter(allocation => examStatus(allocation.exam) === 'Completed').length,
         totalStudentsSupervised: attendanceRes.data.length,
         averageAttendance: attendanceRes.data.length > 0 
           ? Math.round((attendanceRes.data.filter(record => record.status === 'present').length / attendanceRes.data.length) * 100)
@@ -242,7 +227,7 @@ const {showToast} = useToast();
     } catch (error) {
       console.error('Error fetching duty summary:', error);
     }
-  }, [facultyId, parseDate]);
+  }, [facultyId]);
 
   useEffect(() => {
     if (facultyId) {
@@ -362,7 +347,7 @@ const {showToast} = useToast();
     const reportData = invigilatorData.students.map((student, index) => ({
       'S.No': index + 1,
       'Seat Number': student.seatNumber,
-      'Register Number': student.student.regNo,
+      'Register Number': student.student.regNo.toUpperCase(),
       'Student Name': student.student.name,
       'Department': student.student.department,
       'Semester': student.student.semester,
@@ -379,13 +364,11 @@ const {showToast} = useToast();
       'Faculty ID': facultyId
     }));
     
-    const ws = XLSX.utils.json_to_sheet(reportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Attendance Report');
-    
     const fileName = `attendance_${invigilatorData.roomInfo.room_no}_${selectedDate}_${selectedTime}.xlsx`;
-    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([wbout], { type: 'application/octet-stream' }), fileName);
+    saveExcel({ 'Attendance Report': reportData }, fileName).catch((error) => {
+      console.error('Download failed:', error);
+      showToast('Could not create the Excel file. Please try again.', 'error');
+    });
   };
 
   const renderSeatingArrangement = () => {
@@ -451,7 +434,7 @@ const {showToast} = useToast();
                   </div>
                   
                   <div className="font-mono-tabular text-xs max-xl:text-sm font-medium text-[#111827] mb-0.5 text-center">
-                    {student.regNo}
+                    {student.regNo.toUpperCase()}
                   </div>
                   <div className="text-xs max-xl:text-sm text-[#4b5565] mb-3 line-clamp-4 wrap-anywhere text-center">
                     {student.name}
@@ -894,7 +877,7 @@ const {showToast} = useToast();
             {malpracticeModal.student && (
               <div className="mb-4 p-3 bg-[#f5f7fa] rounded-lg border border-gray-900/8">
                 <p className="text-sm font-medium text-[#111827]">{malpracticeModal.student.name}</p>
-                <p className="font-mono-tabular text-xs text-[#4b5565]">{malpracticeModal.student.regNo}</p>
+                <p className="font-mono-tabular text-xs text-[#4b5565]">{malpracticeModal.student.regNo.toUpperCase()}</p>
               </div>
             )}
             

@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Edit, Trash2, Building2, Users, MapPin, Download, Upload } from 'lucide-react';
 import axios from 'axios';
-import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import { useToast } from './ToastProvider';
 import { Form, Field } from '../components/Form';
 import { blockName } from '../utils/blockName';
+import { readExcel, saveExcel } from '../utils/excel';
+import { roomTypeName } from '../utils/roomType';
 
 const ManageRooms = () => {
   const { showToast } = useToast();
@@ -104,54 +104,45 @@ const ManageRooms = () => {
     if (!file) return;
 
     setUploading(true);
-    const reader = new FileReader();
+    try {
+      const data = await readExcel(file);
+      if (!data.length) {
+        showToast('Uploaded file is empty.', 'error');
+        return;
+      }
 
-    reader.onload = async (event) => {
-      try {
-        const workbook = XLSX.read(event.target.result, { type: 'binary' });
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        const data = XLSX.utils.sheet_to_json(worksheet);
-
-        if (!data.length) {
-          showToast('Uploaded file is empty.', 'error');
-          setUploading(false);
-          e.target.value = '';
+      // Check for empty cells explicitly: floor_no 0 (ground floor) is valid.
+      const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
+      const required = ['room_no', 'floor_no', 'block', 'capacity', 'room_type'];
+      for (let i = 0; i < data.length; i++) {
+        const missing = required.filter((f) => isBlank(data[i][f]));
+        if (missing.length) {
+          showToast(`Row ${i + 2}: missing ${missing.join(', ')}`, 'error');
           return;
         }
-
-        // Check for empty cells explicitly: floor_no 0 (ground floor) is valid.
-        const isBlank = (v) => v === undefined || v === null || String(v).trim() === '';
-        const required = ['room_no', 'floor_no', 'block', 'capacity', 'room_type'];
-        for (let i = 0; i < data.length; i++) {
-          const missing = required.filter((f) => isBlank(data[i][f]));
-          if (missing.length) {
-            showToast(`Row ${i + 2}: missing ${missing.join(', ')}`, 'error');
-            setUploading(false);
-            e.target.value = '';
-            return;
-          }
-        }
-
-        // "Drawing Hall" / "Classroom" → "drawinghall" / "classroom" (the stored values).
-        const rows = data.map((row) => ({
-          ...row,
-          room_type: String(row.room_type).toLowerCase().replace(/\s+/g, ''),
-        }));
-
-        await axios.post(`${import.meta.env.VITE_API_URL}/api/rooms/bulk`, rows);
-        showToast('Rooms uploaded successfully!', 'success');
-        fetchRooms();
-      } catch (error) {
-        console.error('Error uploading rooms:', error);
-        showToast(error.response?.data?.message || 'Error uploading rooms. Please try again.', 'error');
-      } finally {
-        setUploading(false);
-        e.target.value = '';
       }
-    };
 
-    reader.readAsBinaryString(file);
+      // "Drawing Hall" / "Classroom" → "drawinghall" / "classroom" (the stored values).
+      const rows = data.map((row) => ({
+        ...row,
+        room_type: String(row.room_type).toLowerCase().replace(/\s+/g, ''),
+      }));
+
+      await axios.post(`${import.meta.env.VITE_API_URL}/api/rooms/bulk`, rows);
+      showToast('Rooms uploaded successfully!', 'success');
+      fetchRooms();
+    } catch (error) {
+      console.error('Error uploading rooms:', error);
+      showToast(error.response?.data?.message || 'Error uploading rooms. Please try again.', 'error');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const downloadFailed = (error) => {
+    console.error('Download failed:', error);
+    showToast('Could not create the Excel file. Please try again.', 'error');
   };
 
   const downloadTemplate = () => {
@@ -164,24 +155,20 @@ const ManageRooms = () => {
         room_type: 'Classroom',
       },
     ];
-    const ws = XLSX.utils.json_to_sheet(template);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Rooms');
-    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([wbout], { type: 'application/octet-stream' }), 'rooms_template.xlsx');
+    return saveExcel({ Rooms: template }, 'rooms_template.xlsx').catch(downloadFailed);
   };
 
-  const downloadRooms = () => {
+  const downloadRooms = async () => {
     if (rooms.length === 0) {
       showToast('No rooms available to download.', 'warning');
       return;
     }
-    const ws = XLSX.utils.json_to_sheet(rooms);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Rooms');
-    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([wbout], { type: 'application/octet-stream' }), 'rooms_data.xlsx');
-    showToast('Rooms data downloaded successfully!', 'success');
+    try {
+      await saveExcel({ Rooms: rooms }, 'rooms_data.xlsx');
+      showToast('Rooms data downloaded successfully!', 'success');
+    } catch (error) {
+      downloadFailed(error);
+    }
   };
 
   return (
@@ -279,7 +266,7 @@ const ManageRooms = () => {
               </div>
               <div className="flex items-center gap-2 text-gray-700">
                 <Building2 className="h-4 w-4 text-gray-600" /> {/* Changed from Users to Building2 icon */}
-                <span>Room Type: {room.room_type.charAt(0).toUpperCase() + room.room_type.slice(1)}</span>
+                <span>Room Type: {roomTypeName(room.room_type)}</span>
               </div>
             </div>
           </div>
@@ -316,7 +303,7 @@ const ManageRooms = () => {
                   <option value="" disabled>Select room type</option>
                   <option value="classroom">Classroom</option>
                   <option value="lab">Lab</option>
-                  <option value="drawinghall">Drawing Hall</option>
+                  <option value="drawinghall">Drawing hall</option>
                 </select>
               </Field>
 

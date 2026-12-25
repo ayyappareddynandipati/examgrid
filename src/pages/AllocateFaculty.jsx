@@ -18,19 +18,21 @@ import {
   Mail
 } from 'lucide-react';
 import axios from 'axios';
-import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import toast, { Toaster } from 'react-hot-toast';
 import { formatDay, pickExam } from '../utils/examDay';
 import { demoSession } from '../utils/demoSession';
 import { Form, Field } from '../components/Form';
 import { blockName } from '../utils/blockName';
+import { isFaculty, isLabTech, planDuties, staffNeeded } from '../utils/dutyPlan';
+import { readExcel, saveExcel } from '../utils/excel';
 
 const AllocateFaculty = () => {
   const [facultyAllocations, setFacultyAllocations] = useState([]);
   const [exams, setExams] = useState([]);
   const [seatAllocations, setSeatAllocations] = useState([]);
-  const [facultyList, setFacultyList] = useState([]);
+  const [staff, setStaff] = useState([]); // everyone with an invigilator login
+  const [uploadedStaff, setUploadedStaff] = useState(null); // an Excel list, used instead of the logins
+  const [preview, setPreview] = useState(false); // the demo shows a plan without saving it
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [availableRooms, setAvailableRooms] = useState([]);
@@ -51,17 +53,24 @@ const AllocateFaculty = () => {
   designation: 'faculty'
 });
 
+  const facultyList = uploadedStaff ?? staff;
+  const facultyPool = facultyList.filter(isFaculty);
+  const labTechPool = facultyList.filter(isLabTech);
+
   const roles = ['invigilator', 'chief_invigilator', 'supervisor'];
 
   const fetchInitialData = async () => {
     try {
       setLoading(true);
-      const [allocationsRes, examsRes] = await Promise.all([
+      const [allocationsRes, examsRes, staffRes] = await Promise.all([
         axios.get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations`),
-        axios.get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`)
+        axios.get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`),
+        axios.get(`${import.meta.env.VITE_API_URL}/api/faculty-allocations/staff`)
       ]);
       
       setFacultyAllocations(allocationsRes.data);
+      setPreview(false);
+      setStaff(staffRes.data);
       setExams(examsRes.data);
       const exam = demoSession() && pickExam(examsRes.data);
       if (exam) {
@@ -139,190 +148,86 @@ const AllocateFaculty = () => {
     if (!file) return;
 
     setUploading(true);
-    const reader = new FileReader();
-    
-    reader.onload = async (event) => {
-      try {
-        const workbook = XLSX.read(event.target.result, { type: 'binary' });
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        const data = XLSX.utils.sheet_to_json(worksheet);
-        
-        const normalizedData = data.map(faculty => ({
-          ...faculty,
-          designation: faculty.designation ? faculty.designation.toLowerCase() : 'faculty'
-        }));
-        
-        setFacultyList(normalizedData);
-        setShowUploadModal(false);
-        // The list stays in this page; only the allocation itself is saved.
-        toast(`Staff list opened: ${data.length} people. Nothing is saved until you allocate.`);
-      } catch (error) {
-        console.error('Error uploading faculty:', error);
-        toast.error('Error uploading faculty data');
-      } finally {
-        setUploading(false);
-        if (e.target) e.target.value = '';
+    try {
+      const rows = await readExcel(file);
+      if (rows.length === 0) {
+        toast.error('This file has no rows');
+        return;
       }
-    };
-    
-    reader.readAsBinaryString(file);
+      setUploadedStaff(rows.map((row) => ({
+        ...row,
+        facultyId: String(row.facultyId ?? '').trim(),
+        facultyName: String(row.facultyName ?? '').trim(),
+        designation: String(row.designation || 'faculty').toLowerCase(),
+      })));
+      setShowUploadModal(false);
+      // The list stays in this page; only the allocation itself is saved.
+      toast(`Staff list opened: ${rows.length} people. Nothing is saved until you allocate.`);
+    } catch (error) {
+      console.error('Error uploading faculty:', error);
+      toast.error('Error uploading faculty data');
+    } finally {
+      setUploading(false);
+      e.target.value = '';
+    }
   };
 
- const smartAllocateFaculty = async () => {
-  if (facultyList.length === 0) {
-    toast.error('Please upload faculty list first');
-    return;
-  }
-
-  if (!selectedDate || !selectedTime) {
-    toast.error('Please select date and time first');
-    return;
-  }
-
-  if (availableRooms.length === 0) {
-    toast.error('No rooms with students found for selected date and time');
-    return;
-  }
-
-  try {
-    setAllocating(true);
-
-    const facultyPool = facultyList.filter(f => {
-      const designation = f.designation ? f.designation.toLowerCase() : '';
-      return designation.includes('faculty') || designation === 'faculty';
-    });
-
-    const labTechPool = facultyList.filter(f => {
-      const designation = f.designation ? f.designation.toLowerCase() : '';
-      return designation.includes('lab') || designation.includes('technician');
-    });
-
+  const smartAllocateFaculty = async () => {
     if (facultyPool.length === 0) {
-      toast.error('No faculty members found in uploaded data. Please check designation field.');
-      setAllocating(false);
+      toast.error('No faculty members found. Add invigilator logins or upload a staff list.');
       return;
     }
 
-    const selectedExams = exams.filter(exam => {
-      const examDate = new Date(exam.date).toDateString();
-      const selectedDateObj = new Date(selectedDate).toDateString();
-      return examDate === selectedDateObj && exam.time === selectedTime;
+    const rooms = availableRooms.map((room) => {
+      const seats = seatAllocations.filter((seat) => seat.room._id === room._id);
+      return { room, exam: seats[0].exam, students: seats.length };
     });
+    const { duties, missing } = planDuties(rooms, facultyList);
+    if (duties.length === 0) {
+      toast.error('No duties could be planned. Every person needs a facultyId and a facultyName.');
+      return;
+    }
 
-    if (selectedExams.length === 0) {
-      toast.error('No exams found for selected date and time');
+    const sessionExams = exams.filter((exam) => exam.date.slice(0, 10) === selectedDate && exam.time === selectedTime);
+    const examIds = sessionExams.map((exam) => exam._id);
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const summary = `${count(duties.length, 'duty', 'duties')} for ${count(rooms.length, 'room', 'rooms')}`;
+    const shortage = () => {
+      if (missing > 0) toast.error(`Not enough staff: ${missing} more needed for these rooms`);
+    };
+
+    // The demo can't change data, so it shows the plan on this page only.
+    if (demoSession()) {
+      const planned = duties.map((duty, i) => ({
+        ...duty,
+        _id: `preview-${i}`,
+        exam: sessionExams.find((exam) => exam._id === duty.exam._id) ?? duty.exam,
+      }));
+      setFacultyAllocations((current) => [...current.filter((duty) => !examIds.includes(duty.exam._id)), ...planned]);
+      setPreview(true);
+      toast.success(`Planned ${summary} (preview, not saved)`);
+      shortage();
+      return;
+    }
+
+    if (displayAllocations.length > 0 && !window.confirm(`Replace the duties already saved for this session (${displayAllocations.length})?`)) return;
+
+    try {
+      setAllocating(true);
+      await axios.post(`${import.meta.env.VITE_API_URL}/api/faculty-allocations/replace`, {
+        examIds,
+        duties: duties.map((duty) => ({ ...duty, exam: duty.exam._id, room: duty.room._id })),
+      });
+      toast.success(`Saved ${summary}`);
+      shortage();
+      await fetchInitialData();
+    } catch (error) {
+      console.error('Error in smart allocation:', error);
+      toast.error(error.response?.data?.message || 'Could not save the duties. The earlier duties are unchanged.');
+    } finally {
       setAllocating(false);
-      return;
     }
-
-    const examIds = selectedExams.map(exam => exam._id);
-    await axios.post(`${import.meta.env.VITE_API_URL}/api/faculty-allocations/clear`, { examIds });
-
-    const allocationsToCreate = [];
-    const usedFacultyIds = new Set();
-
-    const shuffledFaculty = [...facultyPool].sort(() => Math.random() - 0.5);
-    const shuffledLabTech = [...labTechPool].sort(() => Math.random() - 0.5);
-
-    for (const room of availableRooms) {
-      const roomSeatAllocations = seatAllocations.filter(a => a.room._id === room._id);
-      if (roomSeatAllocations.length === 0) continue;
-
-      const examForRoom = roomSeatAllocations[0].exam;
-      const studentsInRoom = roomSeatAllocations.length;
-
-      let requiredFaculty = 0;
-      let requiredLabTech = 0;
-
-      if (studentsInRoom <= 24) {
-        requiredFaculty = 1;
-        requiredLabTech = 0;
-      } else if (studentsInRoom <= 36) {
-        requiredFaculty = 1;
-        requiredLabTech = 1;
-      } else {
-        requiredFaculty = 1;
-        requiredLabTech = 2;
-      }
-
-      for (let i = 0; i < requiredFaculty; i++) {
-        const availableFaculty = shuffledFaculty.filter(f => !usedFacultyIds.has(f.facultyId));
-        if (availableFaculty.length > 0) {
-          const faculty = availableFaculty[0];
-          if (
-            faculty.facultyId &&
-            faculty.facultyName &&
-            examForRoom?._id &&
-            room?._id
-          ) {
-            usedFacultyIds.add(faculty.facultyId);
-            allocationsToCreate.push({
-            facultyName: faculty.facultyName,
-            facultyId: faculty.facultyId,
-            email: faculty.email || '',
-            designation: 'faculty',
-            role: 'invigilator',
-            exam: examForRoom._id,
-            room: room._id
-          });
-
-          }
-        }
-      }
-
-      for (let i = 0; i < requiredLabTech; i++) {
-        const availableLabTech = shuffledLabTech.filter(f => !usedFacultyIds.has(f.facultyId));
-        if (availableLabTech.length > 0) {
-          const labTech = availableLabTech[0];
-          if (
-            labTech.facultyId &&
-            labTech.facultyName &&
-            examForRoom?._id &&
-            room?._id
-          ) {
-            usedFacultyIds.add(labTech.facultyId);
-            allocationsToCreate.push({
-            facultyName: labTech.facultyName,
-            facultyId: labTech.facultyId,
-            email: labTech.email || '', 
-            designation: 'lab technician',
-            role: 'invigilator',
-            exam: examForRoom._id,
-            room: room._id
-          });
-
-          }
-        }
-      }
-    }
-
-    if (allocationsToCreate.length === 0) {
-      toast.error('No allocations could be created. Check faculty availability.');
-      return;
-    }
-
-    const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/faculty-allocations/bulk`, allocationsToCreate);
-    const { successCount, errorCount, errors } = response.data;
-
-    if (errorCount > 0) {
-      toast.error(`${errorCount} allocations failed. Check console for details.`);
-      console.warn('Allocation errors:', errors);
-    }
-
-    if (successCount > 0) {
-      toast.success(`Successfully allocated ${successCount} faculty members to ${availableRooms.length} rooms!`);
-    }
-
-    await fetchInitialData();
-
-  } catch (error) {
-    console.error('Error in smart allocation:', error);
-    toast.error('Error in smart faculty allocation: ' + (error.response?.data?.message || error.message));
-  } finally {
-    setAllocating(false);
-  }
-};
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -440,12 +345,23 @@ const AllocateFaculty = () => {
     setFormData({
       facultyName: '',
       facultyId: '',
+      email: '',
       role: 'invigilator',
       roomId: '',
       designation: 'faculty'
     });
     setEditingAllocation(null);
     setShowModal(false);
+  };
+
+  const downloadExcel = async (sheets, fileName, message) => {
+    try {
+      await saveExcel(sheets, fileName);
+      toast.success(message);
+    } catch (error) {
+      console.error('Download failed:', error);
+      toast.error('Could not create the Excel file. Please try again.');
+    }
   };
 
   const downloadFacultyTemplate = () => {
@@ -478,12 +394,7 @@ const AllocateFaculty = () => {
       }
     ];
     
-    const ws = XLSX.utils.json_to_sheet(template);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Faculty');
-    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    saveAs(new Blob([wbout], { type: 'application/octet-stream' }), 'faculty_template.xlsx');
-    toast.success('Faculty template downloaded successfully!');
+    downloadExcel({ Faculty: template }, 'faculty_template.xlsx', 'Faculty template downloaded successfully!');
   };
 
   const downloadAllocations = () => {
@@ -520,14 +431,7 @@ const AllocateFaculty = () => {
       'Time': allocation.exam.time
     }));
 
-    const ws = XLSX.utils.json_to_sheet(exportData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Faculty Allocations');
-    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    const fileName = `faculty_allocations_${selectedDate}_${selectedTime}.xlsx`;
-    saveAs(new Blob([wbout], { type: 'application/octet-stream' }), fileName);
-    
-    toast.success('Faculty allocations exported successfully!');
+    downloadExcel({ 'Faculty Allocations': exportData }, `faculty_allocations_${selectedDate}_${selectedTime}.xlsx`, 'Faculty allocations exported successfully!');
   };
 
   const getRoleColor = (role) => {
@@ -554,16 +458,6 @@ const AllocateFaculty = () => {
     const allocationDate = new Date(allocation.exam.date).toDateString();
     const selectedDateObj = new Date(selectedDate).toDateString();
     return allocationDate === selectedDateObj && allocation.exam.time === selectedTime;
-  });
-
-  const facultyPool = facultyList.filter(f => {
-    const designation = f.designation ? f.designation.toLowerCase() : '';
-    return designation.includes('faculty') || designation === 'faculty';
-  });
-  
-  const labTechPool = facultyList.filter(f => {
-    const designation = f.designation ? f.designation.toLowerCase() : '';
-    return designation.includes('lab') || designation.includes('technician');
   });
 
   return (
@@ -634,6 +528,14 @@ const AllocateFaculty = () => {
             <Users className="h-6 w-6 mr-2 text-[#1e3a8a]" />
             Faculty Pool Information
           </h2>
+          <p className="text-[#4b5565] mb-4">
+            {uploadedStaff ? 'From the Excel list you uploaded.' : 'Everyone with an invigilator login. Upload an Excel list to use other staff.'}
+            {uploadedStaff && (
+              <button type="button" onClick={() => setUploadedStaff(null)} className="ml-2 text-[#1e3a8a] hover:underline">
+                Use the logins instead
+              </button>
+            )}
+          </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-[#f5f7fa] rounded-lg p-4 border border-gray-900/8">
               <div className="flex items-center space-x-2 mb-2">
@@ -763,26 +665,12 @@ const AllocateFaculty = () => {
               const studentsInRoom = seatAllocations.filter(allocation => allocation.room._id === room._id).length;
               const facultyInRoom = displayAllocations.filter(allocation => allocation.room._id === room._id);
               
-              let requiredFaculty = '';
-              let bgColor = 'bg-gray-50';
-              let borderColor = 'border-gray-300';
-              
-              if (studentsInRoom <= 24) {
-                requiredFaculty = '1 Faculty';
-                bgColor = 'bg-green-50';
-                borderColor = 'border-green-300';
-              } else if (studentsInRoom <= 36) {
-                requiredFaculty = '1 Faculty + 1 Lab Tech';
-                bgColor = 'bg-yellow-50';
-                borderColor = 'border-yellow-300';
-              } else {
-                requiredFaculty = '1 Faculty + 2 Lab Techs';
-                bgColor = 'bg-red-50';
-                borderColor = 'border-red-300';
-              }
+              const { labTechs } = staffNeeded(studentsInRoom);
+              const requiredFaculty = ['1 Faculty', '1 Faculty + 1 Lab Tech', '1 Faculty + 2 Lab Techs'][labTechs];
+              const roomColor = ['bg-green-50 border-green-300', 'bg-yellow-50 border-yellow-300', 'bg-red-50 border-red-300'][labTechs];
               
               return (
-                <div key={room._id} className={`${bgColor} rounded-lg p-4 border-l-4 ${borderColor} shadow-sm`}>
+                <div key={room._id} className={`${roomColor} rounded-lg p-4 border-l-4 shadow-sm`}>
                   <div className="flex items-center space-x-2 mb-2">
                     <Building2 className="h-5 w-5 text-[#1e3a8a]" />
                     <span className="font-semibold text-gray-800">{room.room_no}</span>
@@ -863,6 +751,12 @@ const AllocateFaculty = () => {
           </button>
         </div>
         
+        {preview && (
+          <p role="status" className="px-6 py-3 bg-amber-50 text-amber-900 border-b border-amber-200">
+            Preview only: the demo does not save changes. Refresh brings back the saved duties.
+          </p>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-gray-50">

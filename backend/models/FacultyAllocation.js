@@ -23,9 +23,10 @@ const facultyAllocationSchema = new mongoose.Schema({
     enum: ['invigilator', 'chief_invigilator', 'supervisor'],
     default: 'invigilator'
   },
-  email:{
+  // May be empty: invigilator logins have no email address.
+  email: {
     type: String,
-    required: true,
+    default: '',
     trim: true,
   },
   exam: {
@@ -50,7 +51,8 @@ const facultyAllocationSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// ✅ Keep only this index
 facultyAllocationSchema.index({ facultyId: 1, exam: 1 }, { unique: true });
+// The live board and the duty page look duties up by exam.
+facultyAllocationSchema.index({ exam: 1 });
 
 export default mongoose.model('FacultyAllocation', facultyAllocationSchema);

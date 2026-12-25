@@ -9,7 +9,7 @@
 - **Rooms** and **Exam schedules** – add, edit, delete, import from Excel and export.
 - **Seat allocation** – upload students (one row per exam), pick an exam and a room type, and allocate. Rows that can't be registered are listed with the reason. Allocations can be cleared or exported.
 - **Mixed seating** – seat several exams of one session together (see [Mixed seating](#mixed-seating)).
-- **Faculty duty** – upload a staff list, then assign invigilators automatically or by hand.
+- **Faculty duty** – Smart Allocate picks from everyone with an invigilator login, or from an Excel staff list you upload. New duties replace the old ones in one step, so a failed save changes nothing. Duties can also be added by hand. The view-only demo shows a preview.
 - **Users** – create logins one at a time or from Excel. Each user must replace the first password.
 - **Send mails** – count the students who were absent or reported for malpractice in a session. Sending email is turned off.
 

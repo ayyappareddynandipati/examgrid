@@ -118,7 +118,7 @@ const TicketScanner = ({ date, time, onMark, onClose }) => {
           {ticket && (
             <div className="bg-[#f5f7fa] rounded-lg p-4 border border-gray-900/8">
               <p className="text-lg font-medium text-[#111827]">{ticket.student.name}</p>
-              <p className="font-mono-tabular text-sm text-[#4b5565]">{ticket.student.regNo}</p>
+              <p className="font-mono-tabular text-sm text-[#4b5565]">{ticket.student.regNo.toUpperCase()}</p>
               <p className="text-sm text-[#111827] mt-3">
                 {ticket.exam.subject} ({ticket.exam.subjectCode})
               </p>

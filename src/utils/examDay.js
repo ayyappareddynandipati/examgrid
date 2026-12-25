@@ -28,6 +28,23 @@ export const formatDay = (value) => new Date(value).toLocaleDateString('en-GB', 
 
 export const currentSession = () => (new Date().getHours() < 14 ? 'FN' : 'AN');
 
+// Session times in India time, as printed on the hall ticket.
+const SESSION_HOURS = { FN: ['09:00', '12:00'], AN: ['14:00', '17:00'] };
+
+// 'Upcoming', 'Ongoing' or 'Completed'. The same on every page and in every time zone.
+export const examStatus = ({ date, time }, now = new Date()) => {
+  const at = (hour) => new Date(`${new Date(date).toISOString().slice(0, 10)}T${hour}:00+05:30`);
+  const [start, end] = SESSION_HOURS[time] ?? SESSION_HOURS.FN;
+  if (now < at(start)) return 'Upcoming';
+  return now < at(end) ? 'Ongoing' : 'Completed';
+};
+
+export const EXAM_STATUS_CLASS = {
+  Upcoming: 'bg-blue-50 text-[#1e3a8a] border-blue-200',
+  Ongoing: 'bg-amber-50 text-amber-900 border-amber-200',
+  Completed: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+};
+
 // The exam to open first: the session running now, else the next one, else the latest past one.
 export const pickExam = (exams) => {
   const key = (day, time) => `${day} ${time === 'FN' ? 0 : 1}`;

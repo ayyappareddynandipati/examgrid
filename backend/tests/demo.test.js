@@ -141,6 +141,15 @@ test('demo admin can view everything', async () => {
   assert.equal(counts.status, 200, JSON.stringify(counts.data));
 });
 
+test('demo admin gets a staff list with faculty and lab staff, so Smart Allocate can be tried', async () => {
+  const t = await s.login('admin', 'demo-admin', 'pass123');
+  const { status, data } = await s.call('GET', '/api/faculty-allocations/staff', { token: t });
+  assert.equal(status, 200);
+  assert.deepEqual(data.map((p) => [p.facultyId, p.designation]), [
+    ['FAC001', 'faculty'], ['FAC002', 'faculty'], ['FAC003', 'faculty'], ['LAB001', 'lab technician'],
+  ]);
+});
+
 test('demo admin cannot change anything', async () => {
   const t = await s.login('admin', 'demo-admin', 'pass123');
   const rooms = (await s.call('GET', '/api/rooms', { token: t })).data;
@@ -153,7 +162,7 @@ test('demo admin cannot change anything', async () => {
     ['DELETE', `/api/rooms/${room}`],
     ['DELETE', `/api/allocations/exam/${examId}`],
     ['POST', '/api/allocate-seats', { examId, roomType: 'classroom' }],
-    ['POST', '/api/faculty-allocations/clear', {}],
+    ['POST', '/api/faculty-allocations/replace', {}],
     ['POST', '/api/auth/add', { userId: 'x', name: 'x', password: 'x', role: 'admin' }],
     ['POST', '/api/attendance/mark-attendance', {}],
     ['POST', '/api/exam-day/swap', {}],
@@ -233,7 +242,7 @@ const WRITE_ROUTES = [
   ['POST', '/api/students'], ['PUT', '/api/students/x'], ['DELETE', '/api/students/x'], ['POST', '/api/students/bulk'],
   ['DELETE', '/api/registrations/x'],
   ['POST', '/api/faculty-allocations'], ['PUT', '/api/faculty-allocations/x'], ['DELETE', '/api/faculty-allocations/x'],
-  ['POST', '/api/faculty-allocations/bulk'], ['POST', '/api/faculty-allocations/clear'], ['POST', '/api/faculty-allocations/notify'],
+  ['POST', '/api/faculty-allocations/replace'], ['POST', '/api/faculty-allocations/notify'],
   ['POST', '/api/attendance/mark-attendance'], ['POST', '/api/attendance/report-malpractice'],
   ['POST', '/api/send-mails'], ['POST', '/api/send-mails/absentees'], ['POST', '/api/send-mails/malpractice'],
   ['POST', '/api/exam-day/swap'], ['POST', '/api/exam-day/alerts'], ['PATCH', '/api/exam-day/alerts/x'],

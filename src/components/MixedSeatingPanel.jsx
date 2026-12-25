@@ -2,8 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Shuffle } from 'lucide-react';
 import { useToast } from '../pages/ToastProvider';
-
-const ROOM_TYPE_LABEL = { classroom: 'classrooms', lab: 'labs', drawinghall: 'drawing halls' };
+import { roomTypePlural } from '../utils/roomType';
 
 // Seat the selected exam together with other exams of the same session, so
 // students writing the same paper never sit next to each other.
@@ -31,7 +30,7 @@ const MixedSeatingPanel = ({ exam, otherExams, roomType, onDone }) => {
   const run = async () => {
     const examIds = [exam._id, ...chosen];
     const names = otherExams.filter((e) => chosen.has(String(e.id))).map((e) => e.subjectCode).join(', ');
-    if (!window.confirm(`Seat ${exam.subjectCode} together with ${names} in ${ROOM_TYPE_LABEL[roomType] ?? roomType}?\n\nAny existing seating for these exams will be replaced.`)) {
+    if (!window.confirm(`Seat ${exam.subjectCode} together with ${names} in ${roomTypePlural(roomType)}?\n\nAny existing seating for these exams will be replaced.`)) {
       return;
     }
     setRunning(true);
@@ -80,7 +79,7 @@ const MixedSeatingPanel = ({ exam, otherExams, roomType, onDone }) => {
         disabled={running || chosen.size === 0}
         className="btn btn-primary"
       >
-        {running ? 'Seating…' : `Seat ${chosen.size + 1} papers together in ${ROOM_TYPE_LABEL[roomType] ?? roomType}`}
+        {running ? 'Seating…' : `Seat ${chosen.size + 1} papers together in ${roomTypePlural(roomType)}`}
       </button>
 
       {result && (

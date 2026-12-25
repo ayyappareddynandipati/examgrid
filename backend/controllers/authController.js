@@ -210,8 +210,8 @@ export const addMultipleUsers = async (req, res) => {
         await newUser.save();
         results.push({ userId, status: 'Success' });
 
-      } catch (err) {
-        results.push({ userId, status: 'Failed', msg: 'Error: ' + err.message });
+      } catch {
+        results.push({ userId, status: 'Failed', msg: 'Could not save this user' });
       }
     }
 

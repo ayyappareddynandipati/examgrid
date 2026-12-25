@@ -6,7 +6,8 @@ Send the login token with every request: `Authorization: Bearer <token>`. Routes
 
 | Area | Endpoint | Who |
 |---|---|---|
-| Health | `GET /api/health` | public |
+| Health | `GET /api/health`, `/warm` (opens the database connection early) | public |
+| Overview | `GET /api/stats` (numbers of rooms, exams and students) | admin |
 | Login | `POST /api/auth/login`, `/change-password`, `/logout` | public |
 | Users | `POST /api/auth/add`, `/add-multiple`, `GET /api/auth/export-users` | admin |
 | Rooms | `GET /api/rooms`, `/api/rooms/:id` | everyone signed in |
@@ -21,7 +22,9 @@ Send the login token with every request: `Authorization: Bearer <token>`. Routes
 | Seats | `GET /api/allocations?examId=` | admin; a student gets only their own |
 | | `POST /api/allocate-seats`, `/allocate-session`, `/notify-students`, `DELETE /api/allocations/:id`, `/exam/:examId` | admin |
 | Duties | `GET /api/faculty-allocations`, `/:id` | admin; an invigilator gets only their own |
-| | `POST /api/faculty-allocations`, `/bulk`, `/clear`, `/notify`, `PUT` and `DELETE /:id` | admin |
+| | `GET /api/faculty-allocations/staff` (people with an invigilator login) | admin |
+| | `POST /api/faculty-allocations/replace` (all duties of one session, saved completely or not at all) | admin |
+| | `POST /api/faculty-allocations`, `/notify`, `PUT` and `DELETE /:id` | admin |
 | Attendance | `GET /api/attendance/invigilator/:facultyId`, `/report/:facultyId` | admin, or that invigilator |
 | | `POST /api/attendance/mark-attendance`, `/report-malpractice` | admin at any time; an invigilator for their own room on the exam day |
 | | `POST /api/attendance/scan` | invigilator on duty; looks up a ticket and saves nothing |

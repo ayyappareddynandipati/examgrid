@@ -80,10 +80,10 @@ export const scanHallTicket = async (req, res) => {
       return res.status(409).json({ message: `This code is for ${exam.subjectCode} on ${sessionKey(exam)}, not this session` });
     }
     if (!seat?.room) {
-      return res.status(409).json({ message: `${student.name} (${student.regNo}) has no seat for ${exam.subjectCode} yet. Contact the exam cell.` });
+      return res.status(409).json({ message: `${student.name} (${student.regNo.toUpperCase()}) has no seat for ${exam.subjectCode} yet. Contact the exam cell.` });
     }
     if (String(seat.room._id) !== String(duty.room)) {
-      return res.status(409).json({ message: `Wrong room: ${student.name} (${student.regNo}) sits in room ${seat.room.room_no}, seat ${seat.seatNumber}` });
+      return res.status(409).json({ message: `Wrong room: ${student.name} (${student.regNo.toUpperCase()}) sits in room ${seat.room.room_no}, seat ${seat.seatNumber}` });
     }
     res.json({ student, exam, room: seat.room, seatNumber: seat.seatNumber, attendance });
   } catch (error) {

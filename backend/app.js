@@ -15,6 +15,7 @@ import examDayRoutes from './routes/examDayRoutes.js';
 import registrationRoutes from './routes/registrationRoutes.js';
 import { getHallTicket } from './controllers/hallTicketController.js';
 import { getMyExams } from './controllers/myExamsController.js';
+import { getStats, warmUp } from './controllers/statsController.js';
 import demoRoutes from './routes/demoRoutes.js';
 import { authenticate, authorize, adminForWrites, studentListOnly } from './middleware/auth.js';
 
@@ -88,8 +89,10 @@ app.use(async (req, res, next) => {
 });
 
 // Every route needs a login except /api/auth/login, /api/auth/change-password
-// (checks the current password itself), /api/auth/logout and /api/health.
+// (checks the current password itself), /api/auth/logout, /api/health and /api/warm.
+app.get('/api/warm', warmUp);
 app.use('/api/auth', authRoutes);
+app.get('/api/stats', authenticate, authorize('admin'), getStats);
 app.use('/api/rooms', authenticate, adminForWrites, roomRoutes);
 app.use('/api/exam-schedules', authenticate, adminForWrites, examScheduleRoutes);
 app.use('/api/students', authenticate, authorize('admin', 'student'), studentListOnly, adminForWrites, studentRoutes);

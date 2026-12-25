@@ -14,6 +14,8 @@ const SendNotifications = () => {
   const [counts, setCounts] = useState({ absentees: 0, malpractice: 0 });
   const [absenteeList, setAbsenteeList] = useState([]);
   const [malpracticeList, setMalpracticeList] = useState([]);
+  // The date and session on screen: 'choosing' (demo only), 'loading', 'ready' or 'error'.
+  const [status, setStatus] = useState(() => (demoSession() ? 'choosing' : 'ready'));
   const { showToast } = useToast();
 
   // The demo opens with an exam already chosen.
@@ -23,22 +25,25 @@ const SendNotifications = () => {
       .get(`${import.meta.env.VITE_API_URL}/api/exam-schedules`)
       .then(({ data }) => {
         const exam = pickExam(data);
-        if (!exam) return;
+        if (!exam) return setStatus('ready');
         setExamDate(exam.date.slice(0, 10));
         setExamTime(exam.time);
       })
-      .catch(() => {}); // the date can still be chosen by hand
+      .catch(() => setStatus('ready')); // the date can still be chosen by hand
   }, []);
 
   useEffect(() => {
     if (!examDate || !examTime) return;
+    let current = true; // false once another date or session is chosen
+    setStatus('loading');
     const timer = setTimeout(async () => {
       try {
-        setLoadingType('fetching');
         const res = await axios.post(`${import.meta.env.VITE_API_URL}/api/send-mails/counts`, {
           examDate,
           examTime,
         });
+        if (!current) return;
+        setStatus('ready');
         setCounts({
           absentees: res.data.absentees,
           malpractice: res.data.malpractice,
@@ -46,14 +51,25 @@ const SendNotifications = () => {
         setAbsenteeList(res.data.absenteeList || []);
         setMalpracticeList(res.data.malpracticeList || []);
       } catch (err) {
+        if (!current) return;
+        setStatus('error');
         showToast(err?.response?.data?.message || 'Error fetching student data', 'error');
-      } finally {
-        setLoadingType(null);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [examDate, examTime, showToast]);
+
+  const loading = status === 'choosing' || status === 'loading';
+  const ready = status === 'ready';
+  const emptyMessage = !examDate
+    ? ['No student data', 'Select an exam date and time to view student records']
+    : ready
+    ? ['Nobody to notify', 'No absent students or malpractice cases in this session']
+    : ['Could not load the students', 'Choose the date or session again to retry'];
 
   const handleSend = async (type) => {
     if (!examDate || !examTime) {
@@ -132,7 +148,7 @@ const SendNotifications = () => {
               </div>
               <div>
                 <p className="text-xs text-[#5b6476] mb-1">Absent Students</p>
-                <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{counts.absentees}</p>
+                <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{ready ? counts.absentees : '–'}</p>
               </div>
             </div>
             <div className="ui-card p-5 flex items-center">
@@ -141,13 +157,18 @@ const SendNotifications = () => {
               </div>
               <div>
                 <p className="text-xs text-[#5b6476] mb-1">Malpractice Cases</p>
-                <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{counts.malpractice}</p>
+                <p className="text-[28px] leading-none font-medium text-[#111827] tabular-nums">{ready ? counts.malpractice : '–'}</p>
               </div>
             </div>
           </div>
         )}
 
-        {(absenteeList.length > 0 || malpracticeList.length > 0) ? (
+        {loading ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-12 text-gray-600">
+            <AiOutlineLoading3Quarters className="animate-spin" />
+            Loading students…
+          </div>
+        ) : ready && (absenteeList.length > 0 || malpracticeList.length > 0) ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {absenteeList.length > 0 && (
               <div className="ui-card overflow-hidden">
@@ -164,7 +185,7 @@ const SendNotifications = () => {
                         <div className="flex justify-between items-center">
                           <div>
                             <p className="font-medium text-gray-800">{s.name}</p>
-                            <p className="text-sm text-gray-600">{s.regNo}</p>
+                            <p className="text-sm text-gray-600">{s.regNo?.toUpperCase()}</p>
                           </div>
                           <span className="text-xs text-gray-600 max-sm:break-all max-sm:text-right sm:truncate sm:max-w-[180px]">
                             {s.email}
@@ -192,7 +213,7 @@ const SendNotifications = () => {
                         <div className="flex justify-between items-start mb-1">
                           <div>
                             <p className="font-medium text-gray-800">{s.name}</p>
-                            <p className="text-sm text-gray-600">{s.regNo}</p>
+                            <p className="text-sm text-gray-600">{s.regNo?.toUpperCase()}</p>
                           </div>
                           <span className="text-xs text-gray-600 max-sm:break-all max-sm:text-right sm:truncate sm:max-w-[180px]">
                             {s.email}
@@ -214,10 +235,8 @@ const SendNotifications = () => {
               <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-gray-100 mb-4">
                 <BellRing className="h-6 w-6 text-gray-500" />
               </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-1">No student data</h3>
-              <p className="text-sm text-gray-600">
-                Select an exam date and time to view student records
-              </p>
+              <h3 className="text-lg font-medium text-gray-900 mb-1">{emptyMessage[0]}</h3>
+              <p className="text-sm text-gray-600">{emptyMessage[1]}</p>
             </div>
           </div>
         )}
@@ -227,7 +246,7 @@ const SendNotifications = () => {
             onClick={() => counts.absentees === 0 ? 
               showToast('No absent students to notify', 'warning') : 
               handleSend('absentees')}
-            disabled={loadingType === 'absentees'}
+            disabled={!ready || loadingType === 'absentees'}
             className="btn btn-primary"
           >
             {loadingType === 'absentees' ? (
@@ -247,7 +266,7 @@ const SendNotifications = () => {
             onClick={() => counts.malpractice === 0 ? 
               showToast('No malpractice cases to notify', 'warning') : 
               handleSend('malpractice')}
-            disabled={loadingType === 'malpractice'}
+            disabled={!ready || loadingType === 'malpractice'}
             className="btn btn-plain"
           >
             {loadingType === 'malpractice' ? (

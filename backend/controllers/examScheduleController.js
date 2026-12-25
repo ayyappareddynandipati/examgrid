@@ -1,12 +1,14 @@
 import ExamSchedule from '../models/ExamSchedule.js';
 import { toUtcDay } from '../utils/dates.js';
+import { InputError, sendError } from '../utils/sendError.js';
 
 export const getAllExamSchedules = async (req, res) => {
   try {
     const exams = await ExamSchedule.find({ isActive: true }).sort({ date: 1, time: 1 });
     res.json(exams);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error('Exam schedule request failed:', error);
+    sendError(res, error);
   }
 };
 
@@ -18,7 +20,8 @@ export const getExamScheduleById = async (req, res) => {
     }
     res.json(exam);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error('Exam schedule request failed:', error);
+    sendError(res, error);
   }
 };
 
@@ -38,7 +41,8 @@ export const createExamSchedule = async (req, res) => {
     if (error.code === 11000) {
       res.status(400).json({ message: 'Exam schedule already exists for this time slot' });
     } else {
-      res.status(400).json({ message: error.message });
+      console.error('Error creating exam schedule:', error);
+      sendError(res, error);
     }
   }
 };
@@ -60,7 +64,8 @@ export const updateExamSchedule = async (req, res) => {
     }
     res.json(exam);
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    console.error('Exam schedule request failed:', error);
+    sendError(res, error);
   }
 };
 
@@ -76,7 +81,8 @@ export const deleteExamSchedule = async (req, res) => {
     }
     res.json({ message: 'Exam schedule deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error('Exam schedule request failed:', error);
+    sendError(res, error);
   }
 };
 
@@ -93,23 +99,23 @@ export const bulkCreateExamSchedules = async (req, res) => {
     const processedExams = exams.map((exam, index) => {
      
       if (!exam.date || !exam.time || !exam.subject || !exam.subjectCode || !exam.department || !exam.semester) {
-        throw new Error(`Row ${index + 1}: Missing required fields`);
+        throw new InputError(`Row ${index + 1}: Missing required fields`);
       }
 
      
       // Stored as 00:00 UTC of the exam day, independent of the server's time zone.
       const parsedDate = toUtcDay(exam.date);
       if (!parsedDate) {
-        throw new Error(`Row ${index + 1}: Invalid date format - ${exam.date}`);
+        throw new InputError(`Row ${index + 1}: Invalid date format - ${exam.date}`);
       }
 
      
       if (!['FN', 'AN'].includes(exam.time.toUpperCase())) {
-        throw new Error(`Row ${index + 1}: Time must be either 'FN' or 'AN'`);
+        throw new InputError(`Row ${index + 1}: Time must be either 'FN' or 'AN'`);
       }
 
       if (!['1', '2', '3', '4', '5', '6', '7', '8'].includes(exam.semester.toString())) {
-        throw new Error(`Row ${index + 1}: Invalid semester - must be between 1-8`);
+        throw new InputError(`Row ${index + 1}: Invalid semester - must be between 1-8`);
       }
 
     
@@ -219,10 +225,7 @@ export const bulkCreateExamSchedules = async (req, res) => {
     }
   } catch (error) {
     console.error('Bulk upload error:', error);
-    res.status(400).json({ 
-      message: error.message,
-      details: error.errors || null
-    });
+    sendError(res, error);
   }
 };
 

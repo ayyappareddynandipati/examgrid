@@ -1,15 +1,15 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import axios from 'axios';
-import * as XLSX from 'xlsx';
-
 import { FiUpload, FiDownload, FiUser, FiLock, FiUserPlus } from 'react-icons/fi';
 import { MdOutlineDownloadForOffline, MdOutlineAdminPanelSettings, MdOutlineSchool } from 'react-icons/md';
 import { AiOutlinePlus, AiOutlineLoading3Quarters } from 'react-icons/ai';
 import { RiShieldUserLine } from 'react-icons/ri';
 import { useToast } from './ToastProvider';
 import { Form, Field } from '../components/Form';
+import { readExcel, saveExcel } from '../utils/excel';
 
 const LABEL = 'block text-sm font-medium text-gray-700 mb-1';
+const LIST_LIMIT = 50; // rows shown at once; search finds the rest
 const withIcon = (icon) => (input) => (
   <div className="relative">
     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -31,7 +31,31 @@ const AddUser = () => {
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [exportRole, setExportRole] = useState('all');
+  const [users, setUsers] = useState(null); // null while loading
+  const [listFailed, setListFailed] = useState(false);
+  const [search, setSearch] = useState('');
+  const [listRole, setListRole] = useState('all');
   const fileInputRef = useRef(null);
+
+  const loadUsers = useCallback(async () => {
+    try {
+      const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/api/auth/export-users`);
+      setUsers(data.users ?? []);
+      setListFailed(false);
+    } catch (error) {
+      console.error('Error loading users:', error);
+      setListFailed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
+  const query = search.trim().toLowerCase();
+  const found = (users ?? []).filter((user) =>
+    (listRole === 'all' || user.role === listRole) &&
+    `${user.userId} ${user.name}`.toLowerCase().includes(query));
 
   const handleChange = (e) => {
     setFormData((prev) => ({
@@ -47,6 +71,7 @@ const AddUser = () => {
       await axios.post(`${import.meta.env.VITE_API_URL}/api/auth/add`, formData);
       showToast('User added successfully!', 'success');
       setFormData({ userId: '', name: '', password: '', role: 'student' });
+      loadUsers();
     } catch (err) {
       if (
         err.response &&
@@ -67,10 +92,7 @@ const AddUser = () => {
 
     setUploading(true);
     try {
-      const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data, { type: 'array' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rawUsers = XLSX.utils.sheet_to_json(sheet);
+      const rawUsers = await readExcel(file);
 
       const users = rawUsers.map((user) => ({
         userId: String(user.userId),
@@ -89,6 +111,7 @@ const AddUser = () => {
 
       const res = await axios.post(`${import.meta.env.VITE_API_URL}/api/auth/add-multiple`, { users });
 
+      loadUsers();
       const { results } = res.data;
       const skipped = results.filter(r => r.status === 'Skipped');
       const success = results.filter(r => r.status === 'Success');
@@ -114,15 +137,16 @@ const AddUser = () => {
     e.target.value = null;
   };
 
-  const downloadTemplate = () => {
+  const downloadTemplate = async () => {
     const templateData = [
       { userId: 'U001', name: 'John Doe', password: 'Welcome-U001', role: 'student' },
     ];
-    const ws = XLSX.utils.json_to_sheet(templateData);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template');
-    XLSX.writeFile(wb, 'UserTemplate.xlsx');
-    showToast('Template downloaded successfully!', 'success');
+    try {
+      await saveExcel({ Template: templateData }, 'UserTemplate.xlsx');
+      showToast('Template downloaded successfully!', 'success');
+    } catch {
+      showToast('Could not create the Excel file. Please try again.', 'error');
+    }
   };
 
   const exportUsers = async () => {
@@ -138,12 +162,8 @@ const AddUser = () => {
         return;
       }
 
-      const ws = XLSX.utils.json_to_sheet(res.data.users);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Users');
-
       const fileName = exportRole === 'all' ? 'AllUsers.xlsx' : `${exportRole}Users.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await saveExcel({ Users: res.data.users }, fileName);
 
       showToast('Users exported successfully!', 'success');
     } catch {
@@ -338,13 +358,77 @@ const AddUser = () => {
                 <h3 className="text-xs sm:text-sm font-medium text-blue-800 mb-1 sm:mb-2">Export Tips</h3>
                 <ul className="text-xs text-blue-700 space-y-1">
                   <li>• Select a role to filter exported users</li>
-                  <li>• Data includes ID, name, role and creation date</li>
+                  <li>• Passwords are never in the file</li>
                   <li>• Files are downloaded in Excel format</li>
                 </ul>
               </div>
             </div>
           </div>
         </div>
+
+        <section className="ui-card mt-6 overflow-hidden">
+          <div className="p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center gap-3">
+            <h2 className="section-title sm:mr-auto">Existing users</h2>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search users"
+              placeholder="Search by ID or name"
+              className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
+            />
+            <select
+              value={listRole}
+              onChange={(e) => setListRole(e.target.value)}
+              aria-label="Show role"
+              className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1e3a8a]"
+            >
+              <option value="all">All roles</option>
+              <option value="student">Students</option>
+              <option value="invigilator">Invigilators</option>
+              <option value="admin">Admins</option>
+            </select>
+          </div>
+
+          {listFailed ? (
+            <p role="alert" className="px-6 pb-6 text-red-700">
+              Could not load the users.{' '}
+              <button type="button" onClick={loadUsers} className="underline">Try again</button>
+            </p>
+          ) : users === null ? (
+            <p role="status" className="px-6 pb-6 text-gray-600">Loading users…</p>
+          ) : found.length === 0 ? (
+            <p className="px-6 pb-6 text-gray-600">No users found.</p>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-gray-50 text-left text-gray-700">
+                    <tr>
+                      <th className="px-6 py-3 font-semibold">User ID</th>
+                      <th className="px-6 py-3 font-semibold">Name</th>
+                      <th className="px-6 py-3 font-semibold">Role</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {found.slice(0, LIST_LIMIT).map((user) => (
+                      <tr key={user._id}>
+                        <td className="px-6 py-3 font-mono-tabular text-[13px]">{user.userId}</td>
+                        <td className="px-6 py-3">{user.name}</td>
+                        <td className="px-6 py-3 capitalize">{user.role}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="px-6 py-3 border-t border-gray-200 text-gray-600">
+                {found.length > LIST_LIMIT
+                  ? `Showing ${LIST_LIMIT} of ${found.length}. Search to find the others.`
+                  : `${found.length} ${found.length === 1 ? 'user' : 'users'}`}
+              </p>
+            </>
+          )}
+        </section>
 
         <input
           ref={fileInputRef}

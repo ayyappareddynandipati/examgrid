@@ -66,4 +66,7 @@ attendanceSchema.index({
   student: 1, 
   exam: 1 
 }, { unique: true });
+// The live board and the invigilator page look marks up by exam and room.
+attendanceSchema.index({ exam: 1, room: 1 });
+
 export default mongoose.model('Attendance', attendanceSchema);

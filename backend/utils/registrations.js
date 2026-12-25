@@ -68,7 +68,7 @@ export async function describeClashes(exams) {
 
   const clashes = [...byStudent]
     .filter(([, ids]) => ids.length > 1 && ids.some((id) => wanted.has(id)))
-    .map(([regNo, ids]) => `${regNo} (${ids.map((id) => codeById.get(id)).sort().join(', ')})`);
+    .map(([regNo, ids]) => `${regNo.toUpperCase()} (${ids.map((id) => codeById.get(id)).sort().join(', ')})`);
   if (clashes.length === 0) return null;
 
   const shown = clashes.slice(0, 5).join(', ');

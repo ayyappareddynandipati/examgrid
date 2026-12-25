@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import axios from 'axios';
 import {
   ArrowRight, ChevronDown, FileSpreadsheet, LayoutGrid, UserCheck, Radio,
   ShieldCheck, ClipboardCheck, GraduationCap, Shuffle, RefreshCw, Lock, QrCode, AlertTriangle,
@@ -87,6 +88,11 @@ const Landing = ({ onLogin }) => {
   const savedRole = getSavedRole();
   const dashboardPath = savedRole ? `/dashboard/${savedRole}` : '/login';
   const ctaLabel = savedRole ? 'Open Dashboard' : 'Sign in';
+
+  // Wakes the server and its database while the visitor reads, so signing in is quick.
+  useEffect(() => {
+    axios.get(`${import.meta.env.VITE_API_URL}/api/warm`).catch(() => {}); // only a head start
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#f5f7fa] text-[#111827]">

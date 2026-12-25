@@ -89,21 +89,7 @@ export const getInvigilatorData = async (req, res) => {
         message: 'No room allocation found for this faculty on the specified date and time',
         date: currentDate.toDateString(),
         time: currentTime,
-        facultyId: facultyId,
-        debug: {
-          totalAllocations: allFacultyAllocations.length,
-          searchCriteria: {
-            facultyId,
-            date: currentDate.toISOString().split('T')[0],
-            time: currentTime
-          },
-          availableAllocations: allFacultyAllocations.map(a => ({
-            subject: a.exam?.subject,
-            date: a.exam?.date ? new Date(a.exam.date).toISOString().split('T')[0] : 'No date',
-            time: a.exam?.time,
-            room: a.room?.room_no
-          }))
-        }
+        facultyId
       });
     }
     
@@ -180,8 +166,6 @@ export const getInvigilatorData = async (req, res) => {
     console.error('Error fetching invigilator data:', error);
     res.status(500).json({ 
       message: 'Error fetching invigilator data', 
-      error: error.message,
-      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
     });
   }
 };
@@ -225,7 +209,6 @@ export const markAttendance = async (req, res) => {
     console.error('Error marking attendance:', error);
     res.status(500).json({ 
       message: 'Error marking attendance', 
-      error: error.message 
     });
   }
 };
@@ -282,7 +265,6 @@ export const reportMalpractice = async (req, res) => {
     console.error('Error reporting malpractice:', error);
     res.status(500).json({ 
       message: 'Error reporting malpractice', 
-      error: error.message 
     });
   }
 };
@@ -318,63 +300,8 @@ export const getAttendanceReport = async (req, res) => {
     console.error('Error fetching attendance report:', error);
     res.status(500).json({ 
       message: 'Error fetching attendance report', 
-      error: error.message 
     });
   }
 };
 
 
-export const debugFacultyAllocations = async (req, res) => {
-  try {
-    const { facultyId } = req.params;
-    
-    const allAllocations = await FacultyAllocation.find({ facultyId })
-      .populate('exam')
-      .populate('room');
-    
-    
-    const allExams = await ExamSchedule.find({ isActive: { $ne: false } });
-    
-
-    const allSeatAllocations = await SeatAllocation.find()
-      .populate('exam')
-      .populate('room')
-      .populate('student');
-    
-    res.json({
-      facultyId,
-      totalAllocations: allAllocations.length,
-      allocations: allAllocations.map(a => ({
-        id: a._id,
-        facultyName: a.facultyName,
-        role: a.role,
-        exam: a.exam ? {
-          id: a.exam._id,
-          subject: a.exam.subject,
-          subjectCode: a.exam.subjectCode,
-          date: a.exam.date,
-          time: a.exam.time,
-          department: a.exam.department,
-          semester: a.exam.semester
-        } : null,
-        room: a.room ? {
-          id: a.room._id,
-          room_no: a.room.room_no,
-          block: a.room.block,
-          floor_no: a.room.floor_no,
-          capacity: a.room.capacity
-        } : null
-      })),
-      totalExams: allExams.length,
-      exams: allExams.slice(0, 10), 
-      totalSeatAllocations: allSeatAllocations.length,
-      seatAllocations: allSeatAllocations.slice(0, 10) 
-    });
-  } catch (error) {
-    console.error('Error in debug endpoint:', error);
-    res.status(500).json({ 
-      message: 'Error fetching debug data', 
-      error: error.message 
-    });
-  }
-};

@@ -233,7 +233,12 @@ export async function refreshDemoData(today) {
     await Model.bulkWrite(list.map(([userId, name]) => ({
       updateOne: {
         filter: { userId },
-        update: { $set: { userId, name, role, password: hashed, demo: true, readOnly: true, mustChangePassword: false } },
+        update: {
+          $set: {
+            userId, name, role, password: hashed, demo: true, readOnly: true, mustChangePassword: false,
+            ...(role === 'invigilator' && { designation: FACULTY[userId].designation }),
+          },
+        },
         upsert: true,
       },
     })));

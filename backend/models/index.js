@@ -5,6 +5,8 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
  
   role: { type: String, required: true, enum: ['student', 'invigilator', 'admin'] },
+  // Invigilators only: which duties Smart Allocate gives them.
+  designation: { type: String, enum: ['faculty', 'lab technician'] },
   // Public demo logins: the password can't be changed (the nightly refresh resets it).
   demo: { type: Boolean, default: false },
   // Read-only login (the demo admin): may view everything but change nothing.

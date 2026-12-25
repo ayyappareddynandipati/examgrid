@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { ArrowRightLeft, BellRing, RefreshCw, X } from 'lucide-react';
 import { useToast } from './ToastProvider';
-import { ALERT_STATUS, alertLabel, currentSession, pickExam, timeAgo, todayISO } from '../utils/examDay';
+import { ALERT_STATUS, EXAM_STATUS_CLASS, alertLabel, currentSession, examStatus, pickExam, timeAgo, todayISO } from '../utils/examDay';
 import { demoSession } from '../utils/demoSession';
+import usePolling from '../hooks/usePolling';
 
 const API = import.meta.env.VITE_API_URL;
 const POLL_MS = 10000;
@@ -90,9 +91,13 @@ const ExamDay = () => {
     seenAlerts.current = null;
     setBoard(null);
     load();
-    const id = setInterval(() => load({ quiet: true }), POLL_MS);
-    return () => clearInterval(id);
   }, [load]);
+  const refresh = useCallback(() => load({ quiet: true }), [load]);
+  // The real exam cell must hear the chime from another tab too, so only the demo pauses.
+  usePolling(refresh, POLL_MS, { pause: !!demoSession() });
+
+  // Rooms share one session, so they share one status.
+  const sessionStatus = examStatus({ date, time });
 
   const setAlertStatus = async (alert, status) => {
     setBusyAlert(alert._id);
@@ -252,7 +257,7 @@ const ExamDay = () => {
                     ) : noInvigilator ? (
                       <span className="text-xs px-2 py-0.5 rounded border bg-amber-50 text-amber-900 border-amber-200">No invigilator</span>
                     ) : (
-                      <span className="text-xs px-2 py-0.5 rounded border bg-emerald-50 text-emerald-800 border-emerald-200">Running</span>
+                      <span className={`text-xs px-2 py-0.5 rounded border ${EXAM_STATUS_CLASS[sessionStatus]}`}>{sessionStatus}</span>
                     )}
                   </div>
 

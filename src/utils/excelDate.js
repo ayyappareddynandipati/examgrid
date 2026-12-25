@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { parse, isValid } from 'date-fns';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -14,6 +13,11 @@ const TEXT_FORMATS = [
   'dd MMM yyyy', 'd MMM yyyy', 'MMM dd, yyyy', 'MMM d, yyyy', 'dd-MMM-yyyy',
 ];
 
+// Excel counts days from 30 Dec 1899. These are 1 Jan 1901 and 31 Dec 9999.
+const EXCEL_DAY_0 = Date.UTC(1899, 11, 30);
+const FIRST_SERIAL = 367;
+const LAST_SERIAL = 2958465;
+
 /**
  * Turns a date cell from an uploaded spreadsheet into "yyyy-MM-dd", or null.
  * Handles real Excel date cells (serial numbers), Date objects and common
@@ -23,8 +27,9 @@ export function excelDateToISO(value) {
   if (value === undefined || value === null || value === '') return null;
 
   if (typeof value === 'number') {
-    const p = XLSX.SSF.parse_date_code(value);
-    return p && p.y > 1900 ? ymd(p.y, p.m, p.d) : null;
+    const day = Math.floor(value); // the rest is the time of day
+    if (!(day >= FIRST_SERIAL && day <= LAST_SERIAL)) return null;
+    return new Date(EXCEL_DAY_0 + day * 86400000).toISOString().slice(0, 10);
   }
 
   if (value instanceof Date) {

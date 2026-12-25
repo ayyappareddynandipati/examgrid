@@ -19,7 +19,6 @@ export const getAllStudents = async (req, res) => {
     console.error('Error fetching students:', error);
     res.status(500).json({ 
       message: 'Error fetching students',
-      error: error.message 
     });
   }
 };
@@ -35,7 +34,6 @@ export const getStudentById = async (req, res) => {
     console.error('Error fetching student:', error);
     res.status(500).json({ 
       message: 'Error fetching student',
-      error: error.message 
     });
   }
 };
@@ -69,7 +67,6 @@ export const createStudent = async (req, res) => {
     
     res.status(400).json({ 
       message: 'Error creating student',
-      error: error.message 
     });
   }
 };
@@ -110,7 +107,6 @@ export const updateStudent = async (req, res) => {
     
     res.status(400).json({ 
       message: 'Error updating student',
-      error: error.message 
     });
   }
 };
@@ -129,7 +125,6 @@ export const deleteStudent = async (req, res) => {
     console.error('Error deleting student:', error);
     res.status(500).json({ 
       message: 'Error deleting student',
-      error: error.message 
     });
   }
 };
@@ -277,7 +272,6 @@ export const bulkCreateStudents = async (req, res) => {
     console.error('=== BULK CREATE STUDENTS ERROR ===', error);
     res.status(500).json({
       message: 'Error during bulk student upload',
-      error: error.message
     });
   }
 };
@@ -308,7 +302,6 @@ export const getStudentsByDeptAndSem = async (req, res) => {
     console.error('Error fetching students by dept/sem:', error);
     res.status(500).json({ 
       message: 'Error fetching students',
-      error: error.message 
     });
   }
 };
@@ -342,7 +335,6 @@ export const getDepartmentStats = async (req, res) => {
     console.error('Error fetching department stats:', error);
     res.status(500).json({ 
       message: 'Error fetching department statistics',
-      error: error.message 
     });
   }
 };

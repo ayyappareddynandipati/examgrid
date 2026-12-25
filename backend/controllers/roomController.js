@@ -1,4 +1,5 @@
 import Room from '../models/Room.js';
+import { InputError, sendError } from '../utils/sendError.js';
 
 
 export const getAllRooms = async (req, res) => {
@@ -7,7 +8,7 @@ export const getAllRooms = async (req, res) => {
     res.json(rooms);
   } catch (error) {
     console.error('Error fetching rooms:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -21,7 +22,7 @@ export const getRoomById = async (req, res) => {
     res.json(room);
   } catch (error) {
     console.error('Error fetching room by ID:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -36,7 +37,7 @@ export const createRoom = async (req, res) => {
     if (error.code === 11000) {
       res.status(400).json({ message: 'Room number already exists' });
     } else {
-      res.status(400).json({ message: error.message });
+      sendError(res, error);
     }
   }
 };
@@ -55,7 +56,7 @@ export const updateRoom = async (req, res) => {
     res.json(room);
   } catch (error) {
     console.error('Error updating room:', error);
-    res.status(400).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -73,7 +74,7 @@ export const deleteRoom = async (req, res) => {
     res.json({ message: 'Room deleted successfully' });
   } catch (error) {
     console.error('Error deleting room:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -91,10 +92,10 @@ export const bulkCreateRooms = async (req, res) => {
       const room_type = String(r.room_type || '').toLowerCase().replace(/\s+/g, '');
 
       if (!room_no || r.floor_no === '' || r.floor_no == null || isNaN(floor_no) || !block || isNaN(capacity) || !room_type) {
-        throw new Error(`Invalid room data in uploaded file (room "${room_no || '?'}")`);
+        throw new InputError(`Invalid room data in uploaded file (room "${room_no || '?'}")`);
       }
       if (!['classroom', 'lab', 'drawinghall'].includes(room_type)) {
-        throw new Error(`Room ${room_no}: room_type must be classroom, lab or drawing hall`);
+        throw new InputError(`Room ${room_no}: room_type must be classroom, lab or drawing hall`);
       }
 
       return {
@@ -127,6 +128,6 @@ export const bulkCreateRooms = async (req, res) => {
 
   } catch (error) {
     console.error('Bulk upload error:', error);
-    res.status(400).json({ message: error.message });
+    sendError(res, error);
   }
 };

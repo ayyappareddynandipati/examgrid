@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { LifeBuoy, ArrowRightLeft } from 'lucide-react';
 import { useToast } from '../pages/ToastProvider';
+import usePolling from '../hooks/usePolling';
 import { ALERT_TYPES, ALERT_STATUS, alertLabel, timeAgo } from '../utils/examDay';
 
 const API = import.meta.env.VITE_API_URL;
@@ -41,9 +42,8 @@ const InvigilatorHelp = ({ date, time, currentRoomId, roomChange, currentRoomNo,
 
   useEffect(() => {
     load();
-    const id = setInterval(load, POLL_MS);
-    return () => clearInterval(id);
   }, [load]);
+  usePolling(load, POLL_MS);
 
   const send = async (type) => {
     setSending(type);

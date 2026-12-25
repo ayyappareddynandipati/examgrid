@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { toUtcDay } from '../utils/dates.js';
 import { runInTransaction } from '../utils/transaction.js';
 import { describeClashes, studentsFor } from '../utils/registrations.js';
+import { sendError } from '../utils/sendError.js';
 import { sendMail, EMAIL_ENABLED, EMAIL_OFF_MESSAGE } from '../utils/sendmail.js';
 import { studentExamEmailTemplate } from '../utils/emailtemplates/Studenttemplate.js';
 export const allocateSeats = async (req, res) => {
@@ -246,7 +247,7 @@ export const getAllocations = async (req, res) => {
     res.json(allocations);
   } catch (error) {
     console.error('Error fetching allocations:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -259,7 +260,7 @@ export const deleteAllocation = async (req, res) => {
     res.json({ message: 'Allocation deleted successfully' });
   } catch (error) {
     console.error('Error deleting allocation:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -279,7 +280,7 @@ export const deleteAllocationsByExam = async (req, res) => {
     });
   } catch (error) {
     console.error('Error clearing allocations:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 
@@ -359,7 +360,7 @@ export const checkRoomAvailability = async (req, res) => {
     });
   } catch (error) {
     console.error('Error checking room availability:', error);
-    res.status(500).json({ message: error.message });
+    sendError(res, error);
   }
 };
 export const notifySeatAllocatedStudents = async (req, res) => {
@@ -410,6 +411,6 @@ export const notifySeatAllocatedStudents = async (req, res) => {
 
   } catch (error) {
     console.error('Notify Error:', error);
-    res.status(500).json({ message: 'Error notifying students', error: error.message });
+    res.status(500).json({ message: 'Error notifying students' });
   }
 };
